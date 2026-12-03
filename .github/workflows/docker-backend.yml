@@ -77,6 +77,14 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: 清理未打标签的旧镜像版本
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: opencodeui-backend
+          package-type: "container"
+          min-versions-to-keep: 2
+          delete-only-untagged-versions: "true"
+
       - name: Report image size
         run: |
           set -euo pipefail
