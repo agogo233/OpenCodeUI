@@ -12,6 +12,7 @@ import { affectsBoundServer } from '../store/serverChangeScope'
 import { serverStore } from '../store/serverStore'
 import { pinnedSessionsStore } from '../store/pinnedSessionsStore'
 import { autoDetectPathStyle, isSameDirectory } from '../utils'
+import { isReviewerSession } from '../utils/reviewerSession'
 
 // 会话列表加载失败的重试退避（毫秒）。退避间隔内仍算「加载中」，
 // 不落空态——消费方据此区分「还在加载」与「确实没有对话」
@@ -151,7 +152,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
               autoDetectPathStyle(data[0].directory, serverId)
             }
 
-            setSessions(data)
+            // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）
+            setSessions(data.filter(s => !isReviewerSession(s)))
             setHasMore(data.length >= currentLimitRef.current)
             setError(null)
             return
@@ -243,6 +245,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
     const unsubscribe = subscribe({
       onSessionCreated: session => {
         if (session.parentID) return
+        // reviewer 审判会话不进列表
+        if (isReviewerSession(session)) return
         if (!matchesDirectory(session)) return
 
         if (searchRef.current) {
@@ -257,6 +261,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
       },
       onSessionUpdated: session => {
         if (session.parentID) return
+        // reviewer 审判会话不进列表
+        if (isReviewerSession(session)) return
 
         if (searchRef.current) {
           if (matchesDirectory(session)) {

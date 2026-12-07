@@ -17,12 +17,14 @@ import { soundStore } from '../store/soundStore'
 import { playNotificationSoundDeduped } from '../utils/notificationSoundBridge'
 import { clearSessionRuntimeState } from '../utils/sessionLifecycle'
 import { makeSessionKey, sessionKeyToServerId } from '../utils/sessionKey'
+import { isReviewerSession } from '../utils/reviewerSession'
 import {
   subscribeToServerEvents,
   reconnectServerSSE,
   getSessionStatus,
   getPendingPermissions,
   getPendingQuestions,
+  purgeReviewerSessions,
 } from '../api'
 import type { EventCallbacks } from '../types/api/event'
 import { replyPermission } from '../api/permission'
@@ -30,6 +32,29 @@ import { autoApproveStore } from '../store/autoApproveStore'
 import { multiServerStore } from '../store/multiServerStore'
 import type { ApiMessage, ApiPart, ApiPermissionRequest, ApiQuestionRequest } from '../api/types'
 import type { SessionStatusMap } from '../types/api/session'
+
+// ============================================
+// reviewer 审判会话残留自动清扫
+// ============================================
+// reviewer 会话判完即删；孤儿只在「审判中途服务器重启」时产生。
+// 服务器重启必然伴随一次（重）连接 → 在 onServerConnected 静默清扫。
+// 冷却 + in-flight 双闸：重连风暴不会重复拉全量会话列表。
+const REVIEWER_PURGE_COOLDOWN_MS = 60_000
+const reviewerPurgeLastRun = new Map<string, number>()
+const reviewerPurgeInFlight = new Set<string>()
+
+function scheduleReviewerAutoPurge(serverId: string): void {
+  if (reviewerPurgeInFlight.has(serverId)) return
+  const last = reviewerPurgeLastRun.get(serverId)
+  if (last !== undefined && Date.now() - last < REVIEWER_PURGE_COOLDOWN_MS) return
+  reviewerPurgeInFlight.add(serverId)
+  reviewerPurgeLastRun.set(serverId, Date.now())
+  void purgeReviewerSessions(serverId)
+    .catch(() => undefined) // 静默：服务器不可达/接口失败不影响主流程
+    .finally(() => {
+      reviewerPurgeInFlight.delete(serverId)
+    })
+}
 
 // ============================================
 // Session-level pub/sub 消费者注册
@@ -286,6 +311,15 @@ function belongsToCurrentSession(sessionId: string): boolean {
   if (hasConsumerForSession(sessionId)) return true
 
   return false
+}
+
+/**
+ * 判断是否为 reviewer 审判会话（title 或目录含 opencode-auto-permissions）。
+ * 通过 session meta 查询，避免在通知路径上引入额外数据依赖。
+ */
+function isReviewerScoped(sessionId: string): boolean {
+  const meta = activeSessionStore.getSessionMeta(sessionId)
+  return meta ? isReviewerSession(meta) : false
 }
 
 /**
@@ -596,8 +630,9 @@ export function useGlobalEvents(directories?: string[]) {
           activeSessionStore.updateStatus(scopedId, { type: 'idle' })
 
           // Toast — 与 onSessionStatus 一致的 completed 通知
-          // 防止 session.status idle 事件丢失时用户收不到完成提示
-          if (wasBusy && !belongsToCurrentSession(scopedId)) {
+          // 防止 session.idle 事件丢失时用户收不到完成提示
+          // reviewer 审判会话不产生通知/提示音
+          if (wasBusy && !belongsToCurrentSession(scopedId) && !isReviewerScoped(scopedId)) {
             const meta = activeSessionStore.getSessionMeta(scopedId)
             const sessionLabel = meta?.title || data.sessionID.slice(0, 8)
             notificationStore.push('completed', sessionLabel, 'Session completed', scopedId, meta?.directory)
@@ -630,8 +665,8 @@ export function useGlobalEvents(directories?: string[]) {
           if (!isAbort) {
             // 从 Working 列表移除
             activeSessionStore.updateStatus(scopedId, { type: 'idle' })
-            // 通知（跳过当前 session family）
-            if (!belongsToCurrentSession(scopedId)) {
+            // reviewer 审判会话不产生通知
+            if (!belongsToCurrentSession(scopedId) && !isReviewerScoped(scopedId)) {
               const meta = activeSessionStore.getSessionMeta(scopedId)
               const sessionLabel = meta?.title || error.sessionID.slice(0, 8)
               notificationStore.push('error', sessionLabel, 'Session error', scopedId, meta?.directory)
@@ -667,6 +702,8 @@ export function useGlobalEvents(directories?: string[]) {
 
         onServerConnected: data => {
           serverStore.applyServerConnectedTimestamp(serverId, data.timestamp)
+          // 服务器（重）连接 = 启动/重启时机，静默清扫 reviewer 审判会话残留
+          scheduleReviewerAutoPurge(serverId)
         },
 
         // ============================================
@@ -708,8 +745,8 @@ export function useGlobalEvents(directories?: string[]) {
             })
           }
 
-          // Toast 通知 — 不属于当前 session family 的才弹
-          if (!belongsToCurrentSession(scopedId)) {
+          // Toast 通知 — 不属于当前 session family 的才弹（reviewer 审判会话除外）
+          if (!belongsToCurrentSession(scopedId) && !isReviewerScoped(scopedId)) {
             notificationStore.push('permission', `${sessionLabel} — Permission`, desc, scopedId, meta?.directory)
           } else if (
             shouldPlayPermissionSound(scopedId) &&
@@ -754,8 +791,8 @@ export function useGlobalEvents(directories?: string[]) {
             })
           }
 
-          // Toast 通知
-          if (!belongsToCurrentSession(scopedId)) {
+          // Toast 通知（reviewer 审判会话不弹）
+          if (!belongsToCurrentSession(scopedId) && !isReviewerScoped(scopedId)) {
             notificationStore.push('question', `${sessionLabel} — Question`, desc, scopedId, meta?.directory)
           } else if (isSessionDirectlyOpen(scopedId) && soundStore.getSnapshot().currentSessionEnabled) {
             playNotificationSoundDeduped('question')
@@ -810,7 +847,8 @@ export function useGlobalEvents(directories?: string[]) {
           }
 
           // Toast — session 从 busy/retry 变成 idle 时弹 completed 通知
-          if (wasBusy && data.status.type === 'idle' && !belongsToCurrentSession(scopedId)) {
+          // reviewer 审判会话不产生通知
+          if (wasBusy && data.status.type === 'idle' && !belongsToCurrentSession(scopedId) && !isReviewerScoped(scopedId)) {
             const meta = activeSessionStore.getSessionMeta(scopedId)
             const sessionLabel = meta?.title || data.sessionID.slice(0, 8)
             notificationStore.push('completed', sessionLabel, 'Session completed', scopedId, meta?.directory)

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useTranslation } from 'react-i18next'
 import { getSessions, type ApiSession } from '../../../api'
 import { makeSessionKey } from '../../../utils/sessionKey'
+import { isReviewerSession } from '../../../utils/reviewerSession'
 import { serverStore } from '../../../store/serverStore'
 import { multiServerStore, useMultiServerStore } from '../../../store/multiServerStore'
 import { useDirectory } from '../../../contexts/useDirectory'
@@ -120,7 +121,10 @@ function ServerSearchGroup({
       setIsLoadingSessions(true)
       getSessions({ search, roots: false, limit: 50 }, serverId)
         .then(data => {
-          if (requestId === requestIdRef.current) setSessions(data)
+          if (requestId === requestIdRef.current) {
+            // 隐藏 reviewer 自动审判会话（全局搜索按名称/目录都可能命中）
+            setSessions(data.filter(s => !isReviewerSession(s)))
+          }
         })
         .catch(() => {
           if (requestId === requestIdRef.current) setSessions([])

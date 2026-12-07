@@ -160,7 +160,13 @@
     "behavior": "Agent Behavior",
     "behaviorDesc": "Permission approval and queued message behavior",
     "toolInteraction": "Tool Interaction",
-    "toolInteractionDesc": "How tool requests and tool output behave inside conversations"
+    "toolInteractionDesc": "How tool requests and tool output behave inside conversations",
+    "purgeReviewerSessions": "Clean up review sessions",
+    "purgeReviewerSessionsDesc": "Deletes leftover temporary review sessions created by the auto-permissions reviewer; usually not needed, only for orphans left by server restarts",
+    "purgeReviewerSessionsButton": "Clean up",
+    "purgeReviewerSessionsRunning": "Cleaning…",
+    "purgeReviewerSessionsResult": "Cleaned up {{count}} session(s)",
+    "purgeReviewerSessionsPartial": "Partial: cleaned up {{deleted}} session(s), {{failed}} server(s) failed"
   },
   "models": {
     "visibility": "Model Visibility",

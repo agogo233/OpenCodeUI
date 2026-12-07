@@ -14,6 +14,7 @@ import { pinnedSessionsStore } from '../store/pinnedSessionsStore'
 import { useDirectory } from './useDirectory'
 import { sessionErrorHandler, normalizeToForwardSlash, isSameDirectory, autoDetectPathStyle } from '../utils'
 import { clearSessionRuntimeState } from '../utils/sessionLifecycle'
+import { isReviewerSession } from '../utils/reviewerSession'
 import { SessionContext, type SessionContextValue } from './SessionContext.shared'
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -76,6 +77,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         if (requestId !== requestIdRef.current) return
 
+        // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）
+        const visible = data.filter(s => !isReviewerSession(s))
+
         // 自动检测路径风格（从后端返回的 directory 字段）
         if (data.length > 0 && data[0].directory) {
           autoDetectPathStyle(data[0].directory)
@@ -85,11 +89,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // 去重：过滤掉已存在的 session
           setSessions(prev => {
             const existingIds = new Set(prev.map(s => s.id))
-            const newSessions = data.filter(s => !existingIds.has(s.id))
+            const newSessions = visible.filter(s => !existingIds.has(s.id))
             return [...prev, ...newSessions]
           })
         } else {
-          setSessions(data)
+          setSessions(visible)
         }
         setHasMore(data.length >= currentLimitRef.current)
       } catch (e) {
@@ -156,6 +160,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // 忽略子 session（有 parentID 的是子 agent 创建的）
         if (session.parentID) return
 
+        // reviewer 审判会话不进列表
+        if (isReviewerSession(session)) return
+
         if (!matchesCurrentDirectory(session)) return
 
         // 搜索态下交给服务端重新给出结果，避免本地过滤和服务端逻辑不一致
@@ -171,6 +178,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       onSessionUpdated: session => {
         if (session.parentID) return
+        // reviewer 审判会话不进列表
+        if (isReviewerSession(session)) return
 
         if (searchRef.current) {
           if (matchesCurrentDirectory(session)) {

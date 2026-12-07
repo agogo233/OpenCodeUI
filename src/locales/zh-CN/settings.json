@@ -160,7 +160,13 @@
     "behavior": "Agent 行为",
     "behaviorDesc": "权限放行和消息排队行为",
     "toolInteraction": "工具交互",
-    "toolInteractionDesc": "控制工具请求和工具输出在对话中的交互方式"
+    "toolInteractionDesc": "控制工具请求和工具输出在对话中的交互方式",
+    "purgeReviewerSessions": "清理审批会话",
+    "purgeReviewerSessionsDesc": "删除自动安全审查（auto-permissions）残留的临时审查会话；通常无需操作，仅清理服务器重启等产生的孤儿",
+    "purgeReviewerSessionsButton": "清理",
+    "purgeReviewerSessionsRunning": "清理中…",
+    "purgeReviewerSessionsResult": "已清理 {{count}} 个会话",
+    "purgeReviewerSessionsPartial": "部分完成：已清理 {{deleted}} 个会话，{{failed}} 个服务器失败"
   },
   "models": {
     "visibility": "模型可见性",

@@ -10,6 +10,7 @@ import { formatPathForApi } from '../utils/directoryUtils'
 import { getSessionMessages } from './message'
 import { normalizeFileDiffs } from '../types/api/file'
 import { INITIAL_MESSAGE_LIMIT } from '../constants/pagination'
+import { isReviewerPurgeCandidate } from '../utils/reviewerSession'
 import type { ApiSession, SessionListParams, FileDiff, ApiMessageWithParts, ApiUserMessage } from './types'
 import type { SessionStatusMap } from '../types/api/session'
 import type { TodoItem } from '../types/api/event'
@@ -103,6 +104,39 @@ export async function getSessions(params: SessionListParams = {}, serverId?: str
       }),
     ),
   )
+}
+
+/**
+ * 清理 reviewer 自动审判会话（Auto Permissions review）残留孤儿。
+ * 不传 directory = 全局枚举。
+ *
+ * 分页策略与 loadMore 一致：递增 limit 重新请求整表（服务端 start 是时间戳下界而非偏移量，
+ * 不能用 start 做偏移分页），直到返回数 < limit 或触及安全上限；按 id 去重收集后批量删除，
+ * 避免「删除导致列表偏移」造成的漏删。单个删除失败不影响整体（Promise.allSettled）。
+ * 仅清理命中 reviewer 工作目录（opencode-auto-permissions/reviewer）的会话，不因 title 同名误删。
+ *
+ * @returns found 发现的 reviewer 会话数；deleted 成功删除数
+ */
+export async function purgeReviewerSessions(serverId?: string): Promise<{ found: number; deleted: number }> {
+  const PAGE = 100
+  const MAX_LIMIT = 1000
+
+  const collected = new Map<string, ApiSession>()
+  for (let limit = PAGE; ; limit += PAGE) {
+    const data = await getSessions({ roots: false, limit }, serverId)
+    for (const s of data) {
+      if (isReviewerPurgeCandidate(s)) collected.set(s.id, s)
+    }
+    // 返回不足 limit = 已取完全量；或触及安全上限则停止
+    if (data.length < limit || limit >= MAX_LIMIT) break
+  }
+
+  const results = await Promise.allSettled(
+    [...collected.values()].map(s => deleteSession(s.id, s.directory, serverId)),
+  )
+  const deleted = results.filter(r => r.status === 'fulfilled').length
+
+  return { found: collected.size, deleted }
 }
 
 /**

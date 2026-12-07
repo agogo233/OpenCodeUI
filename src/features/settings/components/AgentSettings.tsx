@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { autoApproveStore } from '../../../store'
 import type { AlwaysAllowMode } from '../../../store/autoApproveStore'
 import { themeStore, type ToolCardStyle } from '../../../store/themeStore'
+import { serverStore } from '../../../store/serverStore'
+import { multiServerStore } from '../../../store/multiServerStore'
+import { purgeReviewerSessions } from '../../../api'
 import { Toggle, SegmentedControl, SettingRow, SettingField, SettingsSection } from './SettingsUI'
 
 export function AgentSettings() {
@@ -16,6 +19,35 @@ export function AgentSettings() {
   const [immersiveMode, setImmersiveMode] = useState(themeStore.immersiveMode)
   const [compactInlinePermission, setCompactInlinePermission] = useState(themeStore.compactInlinePermission)
   const [processCollapseEnabled, setProcessCollapseEnabled] = useState(themeStore.processCollapseEnabled)
+  // 清理审批会话：running 防重入；result 展示最近一次结果（deleted 为跨服务器汇总，failedServers 为失败的服务器数）
+  const [purgeRunning, setPurgeRunning] = useState(false)
+  const [purgeResult, setPurgeResult] = useState<{ deleted: number; failedServers: number } | null>(null)
+
+  const handlePurgeReviewerSessions = async () => {
+    if (purgeRunning) return
+    setPurgeRunning(true)
+    setPurgeResult(null)
+    try {
+      // 多服务器模式清理各订阅服务器；单服务器只清活动服务器
+      const serverIds = multiServerStore.isEnabled()
+        ? multiServerStore.getSubscribedServerIds()
+        : [serverStore.getActiveServerId()]
+      let deleted = 0
+      let failedServers = 0
+      for (const serverId of serverIds) {
+        try {
+          const { deleted: n } = await purgeReviewerSessions(serverId)
+          deleted += n
+        } catch {
+          // 单个服务器不可达/失败：记录后继续清理其余服务器
+          failedServers += 1
+        }
+      }
+      setPurgeResult({ deleted, failedServers })
+    } finally {
+      setPurgeRunning(false)
+    }
+  }
 
   const handleAlwaysAllowModeChange = (mode: AlwaysAllowMode) => {
     const hasFrontendRules = autoApproveStore.getDebugInfo().sessions.some(session => session.rules.length > 0)
@@ -102,6 +134,29 @@ export function AgentSettings() {
           onClick={toggleQueueFollowup}
         >
           <Toggle enabled={queueFollowupMessages} onChange={toggleQueueFollowup} />
+        </SettingRow>
+
+        <SettingRow label={t('agent.purgeReviewerSessions')} description={t('agent.purgeReviewerSessionsDesc')}>
+          <div className="flex items-center gap-2">
+            {purgeResult !== null && (
+              <span className="text-[length:var(--fs-xs)] text-text-400">
+                {purgeResult.failedServers > 0
+                  ? t('agent.purgeReviewerSessionsPartial', {
+                      deleted: purgeResult.deleted,
+                      failed: purgeResult.failedServers,
+                    })
+                  : t('agent.purgeReviewerSessionsResult', { count: purgeResult.deleted })}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handlePurgeReviewerSessions}
+              disabled={purgeRunning}
+              className="h-7 px-2 rounded-md text-[length:var(--fs-xs)] font-medium text-accent-main-100 hover:bg-accent-main-100/10 transition-colors disabled:opacity-50"
+            >
+              {purgeRunning ? t('agent.purgeReviewerSessionsRunning') : t('agent.purgeReviewerSessionsButton')}
+            </button>
+          </div>
         </SettingRow>
       </SettingsSection>
 

@@ -15,6 +15,7 @@ const {
   getSessionStatusMock,
   getPendingPermissionsMock,
   getPendingQuestionsMock,
+  purgeReviewerSessionsMock,
   replyPermissionMock,
   childBelongsToSessionMock,
   getFocusedSessionIdMock,
@@ -60,6 +61,7 @@ const {
     Promise.resolve([] as Array<{ id: string; sessionID: string; permission: string; patterns?: string[] }>),
   ),
   getPendingQuestionsMock: vi.fn(() => Promise.resolve([])),
+  purgeReviewerSessionsMock: vi.fn(() => Promise.resolve({ found: 0, deleted: 0 })),
   replyPermissionMock: vi.fn(() => Promise.resolve()),
   childBelongsToSessionMock: vi.fn<(sessionId: string, rootSessionId: string) => boolean>(() => false),
   getFocusedSessionIdMock: vi.fn<() => string | null>(() => null),
@@ -122,6 +124,7 @@ vi.mock('../api', () => ({
   getSessionStatus: getSessionStatusMock,
   getPendingPermissions: getPendingPermissionsMock,
   getPendingQuestions: getPendingQuestionsMock,
+  purgeReviewerSessions: purgeReviewerSessionsMock,
 }))
 
 vi.mock('../store/multiServerStore', () => ({

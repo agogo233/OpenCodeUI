@@ -31,13 +31,14 @@ import {
 import { useDirectory, useKeybindingLabel, useGitWorkspaceCatalog, useVcsInfo } from '../../../hooks'
 import { useSessionContext } from '../../../contexts/useSessionContext'
 import { useLayoutStore, childSessionStore } from '../../../store'
-import { useBusySessions, useBusyCount } from '../../../store/activeSessionStore'
-import { notificationStore, useNotifications, useUnreadNotificationCount } from '../../../store/notificationStore'
+import { useBusySessions } from '../../../store/activeSessionStore'
+import { notificationStore, useNotifications } from '../../../store/notificationStore'
 import { pinnedSessionsStore } from '../../../store/pinnedSessionsStore'
 import { serverStore } from '../../../store/serverStore'
 import { readServerWorkspaces, addServerWorkspace } from '../../../utils/serverWorkspaces'
 import { subscribePerServerStorageVersion, getStorageVersion } from '../../../utils/perServerStorage'
 import type { NotificationEntry } from '../../../store/notificationStore'
+import { isReviewerSession } from '../../../utils/reviewerSession'
 import {
   updateSession,
   deleteSession as apiDeleteSession,
@@ -331,18 +332,28 @@ export function SidePanel({
     }
   }, [showLabels])
 
-  // Active sessions
-  const busySessions = useBusySessions()
-  const busyCount = useBusyCount()
+  // Active sessions — reviewer 审判会话（Auto Permissions review）无浏览价值，隐藏；
+  // 隐藏只影响展示层，store 状态与 session.deleted 回收链路不受影响
+  const busySessionsRaw = useBusySessions()
+  const busySessions = useMemo(
+    () => busySessionsRaw.filter(entry => !isReviewerSession(entry)),
+    [busySessionsRaw],
+  )
+  const busyCount = busySessions.length
   useSyncExternalStore(
     childSessionStore.subscribe.bind(childSessionStore),
     childSessionStore.getVersion,
     childSessionStore.getVersion,
   )
-  // Notification history
+  // Notification history（reviewer 审判会话的历史条目在显示层过滤；清空按钮仍作用于原始 store）
   const notifications = useNotifications()
-  const unreadNotificationCount = useUnreadNotificationCount()
-  const attentionCount = busyCount + unreadNotificationCount
+  const displayNotifications = useMemo(
+    () => notifications.filter(entry => !isReviewerSession({ title: entry.title, directory: entry.directory })),
+    [notifications],
+  )
+  // 角标未读数跟随显示层：隐藏的 reviewer 条目不计入，避免「列表空但角标 >0」的不一致
+  const displayUnreadCount = useMemo(() => displayNotifications.filter(n => !n.read).length, [displayNotifications])
+  const attentionCount = busyCount + displayUnreadCount
   // 通知计数：用于二次确认弹窗
   const allNotificationsCount = notifications.length
   const clearableCount = notifications.filter((n: NotificationEntry) =>
@@ -1614,7 +1625,7 @@ export function SidePanel({
                   {t('sidebar.activeStatusStale')}
                 </div>
               )}
-              {busySessions.length === 0 && notifications.length === 0 ? (
+              {busySessions.length === 0 && displayNotifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-text-400 opacity-60">
                   <p className="text-[length:var(--fs-sm)]">{t('sidebar.noActiveSessions')}</p>
                 </div>
@@ -1633,13 +1644,13 @@ export function SidePanel({
                   ))}
 
                   {/* Divider + actions between busy and notifications */}
-                  {notifications.length > 0 && (
+                  {displayNotifications.length > 0 && (
                     <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-border-200/30">
                       <span className="text-[length:var(--fs-xxs)] font-medium text-text-400 uppercase tracking-wider pl-[6px]">
                         {t('sidebar.notifications')}
                       </span>
                       <div className="flex items-center gap-0.5">
-                        {notifications.some((n: NotificationEntry) => !n.read) && (
+                        {displayNotifications.some((n: NotificationEntry) => !n.read) && (
                           <button
                             className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
                             onClick={() => notificationStore.markAllRead()}
@@ -1659,7 +1670,7 @@ export function SidePanel({
                         >
                           {t('sidebar.dedupe')}
                         </button>
-                        {notifications.some((n: NotificationEntry) => CLEARABLE_NOTIFICATION_TYPES.includes(n.type)) && (
+                        {displayNotifications.some((n: NotificationEntry) => CLEARABLE_NOTIFICATION_TYPES.includes(n.type)) && (
                           <button
                             className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
                             onClick={() => setClearDoneReviewConfirm(true)}
@@ -1672,7 +1683,7 @@ export function SidePanel({
                   )}
 
                   {/* Notification history */}
-                  {notifications.map((entry: NotificationEntry) => {
+                  {displayNotifications.map((entry: NotificationEntry) => {
                     const { serverId, sessionId } = splitSessionKey(entry.sessionId)
                     const resolvedSession = sessionLookup.get(sessionId)
                     return (
@@ -1693,7 +1704,7 @@ export function SidePanel({
                   {activeSessionTree.rootEntries.map(entry => renderActiveSessionNode(entry))}
 
                   {/* Divider + actions between busy and notifications */}
-                  {notifications.length > 0 && (
+                  {displayNotifications.length > 0 && (
                     <div
                       className={`flex items-center justify-between gap-2 ${busySessions.length > 0 ? 'mt-2 pt-2 border-t border-border-200/30' : ''}`}
                     >
@@ -1701,7 +1712,7 @@ export function SidePanel({
                         {t('sidebar.notifications')}
                       </span>
                       <div className="flex items-center gap-0.5">
-                        {notifications.some((n: NotificationEntry) => !n.read) && (
+                        {displayNotifications.some((n: NotificationEntry) => !n.read) && (
                           <button
                             className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
                             onClick={() => notificationStore.markAllRead()}
@@ -1721,7 +1732,7 @@ export function SidePanel({
                         >
                           {t('sidebar.dedupe')}
                         </button>
-                        {notifications.some((n: NotificationEntry) => CLEARABLE_NOTIFICATION_TYPES.includes(n.type)) && (
+                        {displayNotifications.some((n: NotificationEntry) => CLEARABLE_NOTIFICATION_TYPES.includes(n.type)) && (
                           <button
                             className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
                             onClick={() => setClearDoneReviewConfirm(true)}
@@ -1734,7 +1745,7 @@ export function SidePanel({
                   )}
 
                   {/* Notification history */}
-                  {notifications.map((entry: NotificationEntry) => {
+                  {displayNotifications.map((entry: NotificationEntry) => {
                     const { serverId, sessionId } = splitSessionKey(entry.sessionId)
                     const resolvedSession = sessionLookup.get(sessionId)
                     return (
