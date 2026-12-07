@@ -22,10 +22,15 @@ ensure_opencode() {
     return
   fi
 
-  # 从 agogo233/opencode 的 latest release 拉 x64 tarball，绕开 opencode.ai/install
-  # 脚本对 api.github.com 的依赖（共享 IP 易触发限流）。仅 amd64(x64)。
+  # 兜底：镜像里 /usr/local/bin/opencode 缺失时才执行。固定拉 anomalyco v1.19.6 的
+  # tarball（与镜像同源同版本），按当前架构选资产名。
+  case "$(uname -m)" in
+    x86_64) OC_ARCH=x64 ;;
+    aarch64|arm64) OC_ARCH=arm64 ;;
+    *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+  esac
   curl -fsSL -o /tmp/opencode.tar.gz \
-    "https://github.com/agogo233/opencode/releases/download/latest/opencode-linux-x64.tar.gz"
+    "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-${OC_ARCH}.tar.gz"
   tar -xzf /tmp/opencode.tar.gz -C /usr/local/bin opencode
   rm -f /tmp/opencode.tar.gz
   chmod +x /usr/local/bin/opencode

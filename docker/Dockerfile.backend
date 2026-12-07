@@ -14,6 +14,9 @@ ARG APT_SECURITY_MIRROR=http://mirrors.tuna.tsinghua.edu.cn/debian-security
 ARG NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
 ARG NODEJS_ORG_MIRROR=https://npmmirror.com/mirrors/node
 ARG MISE_INSTALL_URL=https://mise.run
+# 固定 opencode 安装版本。默认锁定 v1 线 v1.19.6（anomalyco releases），不再用 releases/latest
+# （latest 会漂到 v2.x）。升级需手动改此 ARG。ARG 值参与 BuildKit 层键，改版本即破缓存重下。
+ARG OPENCODE_VERSION=v1.19.6
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -85,20 +88,22 @@ RUN case "${TARGETARCH}" in \
       | MISE_INSTALL_PATH=/usr/local/bin/mise MISE_INSTALL_FROM_GITHUB=1 MISE_INSTALL_ARCH="${MISE_ARCH}" sh \
     && mise --version
 
-# 安装 opencode。直接从 GitHub Releases 拉 tarball 解压，绕开 opencode.ai/install 脚本：
-# 该脚本为拼一个版本号字符串去调 api.github.com（未鉴权，60 次/小时/IP），
-# GitHub Actions 共享 runner IP 极易触发限流而 exit 1；而 releases/latest/download
-# 本身是 302 跳转，不需要版本号。tarball 内仅含单个 opencode 二进制。
+# 安装 opencode。固定到 OPENCODE_VERSION（默认 v1.19.6）的 GitHub Releases tarball 解压：
+# 绕开 opencode.ai/install 脚本（其拼版本号调 api.github.com，共享 runner IP 易被限流）。
+# 不用 releases/latest：那条线已漂到 v2.x，而我们要锁定 v1 线可复现版本。
+# tarball 内仅含单个 opencode 二进制；装完断言主版本为 1，防止误装其它大版本。
 RUN case "${TARGETARCH}" in \
       amd64) OC_ARCH=x64 ;; \
       arm64) OC_ARCH=arm64 ;; \
       *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && curl -fsSL -o /tmp/opencode.tar.gz \
-      "https://github.com/anomalyco/opencode/releases/latest/download/opencode-linux-${OC_ARCH}.tar.gz" \
+      "https://github.com/anomalyco/opencode/releases/download/${OPENCODE_VERSION}/opencode-linux-${OC_ARCH}.tar.gz" \
     && tar -xzf /tmp/opencode.tar.gz -C /usr/local/bin opencode \
     && rm -f /tmp/opencode.tar.gz \
     && chmod +x /usr/local/bin/opencode \
+    && OCV="$(opencode --version | head -n1 | sed 's/^v//')" \
+    && case "${OCV}" in 1.*) ;; *) echo "unexpected opencode version: ${OCV} (want 1.x)" >&2; exit 1 ;; esac \
     && opencode --version
 
 # 安装 opencode（备选：agogo233 fork）。fork 的 release tag 即字面量 latest，
