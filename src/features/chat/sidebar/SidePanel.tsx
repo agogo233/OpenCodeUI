@@ -39,6 +39,7 @@ import { readServerWorkspaces, addServerWorkspace } from '../../../utils/serverW
 import { subscribePerServerStorageVersion, getStorageVersion } from '../../../utils/perServerStorage'
 import type { NotificationEntry } from '../../../store/notificationStore'
 import { isReviewerSession } from '../../../utils/reviewerSession'
+import { useReviewerSessionHidden } from '../../../store/reviewerSessionVisibilityStore'
 import {
   updateSession,
   deleteSession as apiDeleteSession,
@@ -333,11 +334,13 @@ export function SidePanel({
   }, [showLabels])
 
   // Active sessions — reviewer 审判会话（Auto Permissions review）无浏览价值，隐藏；
-  // 隐藏只影响展示层，store 状态与 session.deleted 回收链路不受影响
+  // 隐藏只影响展示层，store 状态与 session.deleted 回收链路不受影响；
+  // 「隐藏审查会话」开关关闭时全量显示
+  const hideReviewer = useReviewerSessionHidden()
   const busySessionsRaw = useBusySessions()
   const busySessions = useMemo(
-    () => busySessionsRaw.filter(entry => !isReviewerSession(entry)),
-    [busySessionsRaw],
+    () => (hideReviewer ? busySessionsRaw.filter(entry => !isReviewerSession(entry)) : busySessionsRaw),
+    [busySessionsRaw, hideReviewer],
   )
   const busyCount = busySessions.length
   useSyncExternalStore(
@@ -348,8 +351,11 @@ export function SidePanel({
   // Notification history（reviewer 审判会话的历史条目在显示层过滤；清空按钮仍作用于原始 store）
   const notifications = useNotifications()
   const displayNotifications = useMemo(
-    () => notifications.filter(entry => !isReviewerSession({ title: entry.title, directory: entry.directory })),
-    [notifications],
+    () =>
+      hideReviewer
+        ? notifications.filter(entry => !isReviewerSession({ title: entry.title, directory: entry.directory }))
+        : notifications,
+    [notifications, hideReviewer],
   )
   // 角标未读数跟随显示层：隐藏的 reviewer 条目不计入，避免「列表空但角标 >0」的不一致
   const displayUnreadCount = useMemo(() => displayNotifications.filter(n => !n.read).length, [displayNotifications])

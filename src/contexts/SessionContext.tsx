@@ -15,10 +15,14 @@ import { useDirectory } from './useDirectory'
 import { sessionErrorHandler, normalizeToForwardSlash, isSameDirectory, autoDetectPathStyle } from '../utils'
 import { clearSessionRuntimeState } from '../utils/sessionLifecycle'
 import { isReviewerSession } from '../utils/reviewerSession'
+import { useReviewerSessionHidden } from '../store/reviewerSessionVisibilityStore'
 import { SessionContext, type SessionContextValue } from './SessionContext.shared'
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { currentDirectory } = useDirectory()
+  // 「隐藏审查会话」开关：开=过滤；切换即重拉列表（fetchSessions 依赖变化触发）
+  const hideReviewer = useReviewerSessionHidden()
+  const hideReviewerRef = useRef(hideReviewer)
 
   const [sessions, setSessions] = useState<ApiSession[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -43,6 +47,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     currentDirectoryRef.current = currentDirectory
   }, [currentDirectory])
+
+  useEffect(() => {
+    hideReviewerRef.current = hideReviewer
+  }, [hideReviewer])
 
   useEffect(() => {
     searchRef.current = search
@@ -77,8 +85,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         if (requestId !== requestIdRef.current) return
 
-        // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）
-        const visible = data.filter(s => !isReviewerSession(s))
+        // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）；开关关闭时全量显示
+        const visible = hideReviewer ? data.filter(s => !isReviewerSession(s)) : data
 
         // 自动检测路径风格（从后端返回的 directory 字段）
         if (data.length > 0 && data[0].directory) {
@@ -123,7 +131,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [currentDirectory, search],
+    [currentDirectory, search, hideReviewer],
   )
 
   // 保持 fetchSessions ref 同步（用于 SSE onReconnected 回调）
@@ -160,8 +168,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // 忽略子 session（有 parentID 的是子 agent 创建的）
         if (session.parentID) return
 
-        // reviewer 审判会话不进列表
-        if (isReviewerSession(session)) return
+        // reviewer 审判会话不进列表（读 ref：开关切换无需重订阅 SSE）
+        if (hideReviewerRef.current && isReviewerSession(session)) return
 
         if (!matchesCurrentDirectory(session)) return
 
@@ -178,8 +186,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       onSessionUpdated: session => {
         if (session.parentID) return
-        // reviewer 审判会话不进列表
-        if (isReviewerSession(session)) return
+        // reviewer 审判会话不进列表（读 ref：开关切换无需重订阅 SSE）
+        if (hideReviewerRef.current && isReviewerSession(session)) return
 
         if (searchRef.current) {
           if (matchesCurrentDirectory(session)) {

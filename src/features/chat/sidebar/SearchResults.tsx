@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { getSessions, type ApiSession } from '../../../api'
 import { makeSessionKey } from '../../../utils/sessionKey'
 import { isReviewerSession } from '../../../utils/reviewerSession'
+import { useReviewerSessionHidden } from '../../../store/reviewerSessionVisibilityStore'
 import { serverStore } from '../../../store/serverStore'
 import { multiServerStore, useMultiServerStore } from '../../../store/multiServerStore'
 import { useDirectory } from '../../../contexts/useDirectory'
@@ -78,6 +79,8 @@ function ServerSearchGroup({
   const health = getHealth(serverId)
   const connectionState = useServerConnectionState(serverId)
   const [expanded, setExpanded] = useState(true)
+  // 「隐藏审查会话」开关：开=搜索结果过滤；切换即重搜（effect 依赖变化触发）
+  const hideReviewer = useReviewerSessionHidden()
 
   // 工作区列表（本地；storage 写入时刷新）
   const storageVersion = useSyncExternalStore(subscribePerServerStorageVersion, getStorageVersion, getStorageVersion)
@@ -122,8 +125,8 @@ function ServerSearchGroup({
       getSessions({ search, roots: false, limit: 50 }, serverId)
         .then(data => {
           if (requestId === requestIdRef.current) {
-            // 隐藏 reviewer 自动审判会话（全局搜索按名称/目录都可能命中）
-            setSessions(data.filter(s => !isReviewerSession(s)))
+            // 隐藏 reviewer 自动审判会话（全局搜索按名称/目录都可能命中）；开关关闭时全量显示
+            setSessions(hideReviewer ? data.filter(s => !isReviewerSession(s)) : data)
           }
         })
         .catch(() => {
@@ -134,7 +137,7 @@ function ServerSearchGroup({
         })
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [search, serverId])
+  }, [search, serverId, hideReviewer])
 
   const hasMatch = serverMatched || matchedFolders.length > 0 || sessions.length > 0
   if (!hasMatch) return null

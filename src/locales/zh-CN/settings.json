@@ -161,6 +161,8 @@
     "behaviorDesc": "权限放行和消息排队行为",
     "toolInteraction": "工具交互",
     "toolInteractionDesc": "控制工具请求和工具输出在对话中的交互方式",
+    "hideReviewerSessions": "隐藏审查会话",
+    "hideReviewerSessionsDesc": "将自动安全审查（auto-permissions）产生的临时审查会话从会话列表、搜索与通知中隐藏；关闭后会正常显示（不影响下方清理功能）",
     "purgeReviewerSessions": "清理审批会话",
     "purgeReviewerSessionsDesc": "删除自动安全审查（auto-permissions）残留的临时审查会话；通常无需操作，仅清理服务器重启等产生的孤儿",
     "purgeReviewerSessionsButton": "清理",

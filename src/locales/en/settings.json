@@ -161,6 +161,8 @@
     "behaviorDesc": "Permission approval and queued message behavior",
     "toolInteraction": "Tool Interaction",
     "toolInteractionDesc": "How tool requests and tool output behave inside conversations",
+    "hideReviewerSessions": "Hide review sessions",
+    "hideReviewerSessionsDesc": "Hides temporary review sessions created by the auto-permissions reviewer from session lists, search and notifications; when off they show normally (does not affect the clean-up feature below)",
     "purgeReviewerSessions": "Clean up review sessions",
     "purgeReviewerSessionsDesc": "Deletes leftover temporary review sessions created by the auto-permissions reviewer; usually not needed, only for orphans left by server restarts",
     "purgeReviewerSessionsButton": "Clean up",

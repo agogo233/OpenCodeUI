@@ -3,6 +3,7 @@ import {
   exportLayoutBackup,
   exportNotificationEventSettingsBackup,
   exportNotificationPreferencesBackup,
+  exportReviewerVisibilityBackup,
   exportServerSettingsBackup,
   exportServiceSettingsBackup,
   exportThemeBackup,
@@ -10,6 +11,7 @@ import {
   importLayoutBackup,
   importNotificationEventSettingsBackup,
   importNotificationPreferencesBackup,
+  importReviewerVisibilityBackup,
   importServerSettingsBackup,
   importServiceSettingsBackup,
   importThemeBackup,
@@ -17,6 +19,7 @@ import {
   type LayoutBackup,
   type NotificationEventSettingsBackup,
   type NotificationPreferencesBackup,
+  type ReviewerVisibilityBackup,
   type ServerSettingsBackup,
   type ServiceSettingsBackup,
   type ThemeBackup,
@@ -49,6 +52,8 @@ export interface SettingsBackupModules {
   notifications: NotificationBackup
   sound: SoundBackup
   update: UpdateSettingsBackup
+  // 可选模块：旧备份（v2 早期）不含此模块时保留当前值，因此不进 requiredModules、不升 schema 版本
+  reviewerVisibility?: ReviewerVisibilityBackup
 }
 
 export interface SettingsBackupFile {
@@ -145,6 +150,7 @@ export async function exportSettingsBackup(): Promise<{ fileName: string; data: 
       notifications: exportNotificationBackup(),
       sound: await exportSoundBackup(),
       update: exportUpdateSettingsBackup(),
+      reviewerVisibility: exportReviewerVisibilityBackup(),
     },
   }
 
@@ -175,6 +181,7 @@ export async function importSettingsBackup(file: File): Promise<void> {
   importNotificationBackup(backup.modules.notifications)
   await importSoundBackup(backup.modules.sound)
   importUpdateSettingsBackup(backup.modules.update)
+  importReviewerVisibilityBackup(backup.modules.reviewerVisibility)
 }
 
 export function previewBackupMeta(file: File): Promise<{ createdAt: string | null }> {

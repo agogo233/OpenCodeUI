@@ -5,6 +5,7 @@ import type { AlwaysAllowMode } from '../../../store/autoApproveStore'
 import { themeStore, type ToolCardStyle } from '../../../store/themeStore'
 import { serverStore } from '../../../store/serverStore'
 import { multiServerStore } from '../../../store/multiServerStore'
+import { reviewerSessionVisibilityStore, useReviewerSessionHidden } from '../../../store/reviewerSessionVisibilityStore'
 import { purgeReviewerSessions } from '../../../api'
 import { Toggle, SegmentedControl, SettingRow, SettingField, SettingsSection } from './SettingsUI'
 
@@ -22,6 +23,12 @@ export function AgentSettings() {
   // 清理审批会话：running 防重入；result 展示最近一次结果（deleted 为跨服务器汇总，failedServers 为失败的服务器数）
   const [purgeRunning, setPurgeRunning] = useState(false)
   const [purgeResult, setPurgeResult] = useState<{ deleted: number; failedServers: number } | null>(null)
+
+  // 隐藏审查会话开关（只管显示；清理功能独立，始终可用）
+  const hideReviewerSessions = useReviewerSessionHidden()
+  const toggleHideReviewerSessions = () => {
+    reviewerSessionVisibilityStore.setHidden(!hideReviewerSessions)
+  }
 
   const handlePurgeReviewerSessions = async () => {
     if (purgeRunning) return
@@ -134,6 +141,14 @@ export function AgentSettings() {
           onClick={toggleQueueFollowup}
         >
           <Toggle enabled={queueFollowupMessages} onChange={toggleQueueFollowup} />
+        </SettingRow>
+
+        <SettingRow
+          label={t('agent.hideReviewerSessions')}
+          description={t('agent.hideReviewerSessionsDesc')}
+          onClick={toggleHideReviewerSessions}
+        >
+          <Toggle enabled={hideReviewerSessions} onChange={toggleHideReviewerSessions} />
         </SettingRow>
 
         <SettingRow label={t('agent.purgeReviewerSessions')} description={t('agent.purgeReviewerSessionsDesc')}>

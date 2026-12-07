@@ -29,6 +29,7 @@ import {
 import type { EventCallbacks } from '../types/api/event'
 import { replyPermission } from '../api/permission'
 import { autoApproveStore } from '../store/autoApproveStore'
+import { reviewerSessionVisibilityStore } from '../store/reviewerSessionVisibilityStore'
 import { multiServerStore } from '../store/multiServerStore'
 import type { ApiMessage, ApiPart, ApiPermissionRequest, ApiQuestionRequest } from '../api/types'
 import type { SessionStatusMap } from '../types/api/session'
@@ -314,10 +315,12 @@ function belongsToCurrentSession(sessionId: string): boolean {
 }
 
 /**
- * 判断是否为 reviewer 审判会话（title 或目录含 opencode-auto-permissions）。
+ * 判断是否应抑制 reviewer 审判会话的通知/提示音。
+ * 仅当「隐藏审查会话」开关开启且该会话是 reviewer 审判会话时返回 true；
  * 通过 session meta 查询，避免在通知路径上引入额外数据依赖。
  */
 function isReviewerScoped(sessionId: string): boolean {
+  if (!reviewerSessionVisibilityStore.getSnapshot()) return false
   const meta = activeSessionStore.getSessionMeta(sessionId)
   return meta ? isReviewerSession(meta) : false
 }

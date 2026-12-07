@@ -103,3 +103,11 @@ export {
   UPDATE_CHANNEL_FROZEN,
 } from './updateStore'
 export type { UpdateRelease, UpdateSettingsBackup, UpdateState } from './updateStore'
+
+export {
+  reviewerSessionVisibilityStore,
+  useReviewerSessionHidden,
+  exportReviewerVisibilityBackup,
+  importReviewerVisibilityBackup,
+} from './reviewerSessionVisibilityStore'
+export type { ReviewerVisibilityBackup } from './reviewerSessionVisibilityStore'

@@ -35,6 +35,7 @@ export const SETTINGS_SEARCH_DEFINITIONS: SettingsSearchDefinition[] = [
     'chat.alwaysAllowMode',
     'chat.approvePendingOnFullAuto',
     'chat.queueFollowupMessages',
+    'agent.hideReviewerSessions',
     'chat.immersiveMode',
     'chat.inlineToolRequests',
     'chat.descriptiveToolSteps',

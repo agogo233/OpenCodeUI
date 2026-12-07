@@ -13,6 +13,7 @@ import { serverStore } from '../store/serverStore'
 import { pinnedSessionsStore } from '../store/pinnedSessionsStore'
 import { autoDetectPathStyle, isSameDirectory } from '../utils'
 import { isReviewerSession } from '../utils/reviewerSession'
+import { useReviewerSessionHidden } from '../store/reviewerSessionVisibilityStore'
 
 // 会话列表加载失败的重试退避（毫秒）。退避间隔内仍算「加载中」，
 // 不落空态——消费方据此区分「还在加载」与「确实没有对话」
@@ -62,6 +63,10 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
   // 标准化 directory 路径 (移除末尾斜杠，统一正斜杠)
   const normalizedDirectory = directory ? directory.replace(/\\/g, '/').replace(/\/$/, '') : undefined
 
+  // 「隐藏审查会话」开关：开=过滤；切换即重拉列表（fetchSessions 依赖变化触发）
+  const hideReviewer = useReviewerSessionHidden()
+  const hideReviewerRef = useRef(hideReviewer)
+
   const [sessions, setSessions] = useState<ApiSession[]>([])
   const [isLoading, setIsLoading] = useState(enabled)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
@@ -101,6 +106,10 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
   useEffect(() => {
     enabledRef.current = enabled
   }, [enabled])
+
+  useEffect(() => {
+    hideReviewerRef.current = hideReviewer
+  }, [hideReviewer])
 
   useEffect(() => {
     searchRef.current = search
@@ -152,8 +161,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
               autoDetectPathStyle(data[0].directory, serverId)
             }
 
-            // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）
-            setSessions(data.filter(s => !isReviewerSession(s)))
+            // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）；开关关闭时全量显示
+            setSessions(hideReviewer ? data.filter(s => !isReviewerSession(s)) : data)
             setHasMore(data.length >= currentLimitRef.current)
             setError(null)
             return
@@ -200,7 +209,7 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
         }
       }
     },
-    [rootsOnly, normalizedDirectory, enabled, serverId],
+    [rootsOnly, normalizedDirectory, enabled, serverId, hideReviewer],
   )
 
   fetchSessionsRef.current = fetchSessions
@@ -245,8 +254,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
     const unsubscribe = subscribe({
       onSessionCreated: session => {
         if (session.parentID) return
-        // reviewer 审判会话不进列表
-        if (isReviewerSession(session)) return
+        // reviewer 审判会话不进列表（读 ref：开关切换无需重订阅 SSE）
+        if (hideReviewerRef.current && isReviewerSession(session)) return
         if (!matchesDirectory(session)) return
 
         if (searchRef.current) {
@@ -261,8 +270,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
       },
       onSessionUpdated: session => {
         if (session.parentID) return
-        // reviewer 审判会话不进列表
-        if (isReviewerSession(session)) return
+        // reviewer 审判会话不进列表（读 ref：开关切换无需重订阅 SSE）
+        if (hideReviewerRef.current && isReviewerSession(session)) return
 
         if (searchRef.current) {
           if (matchesDirectory(session)) {
