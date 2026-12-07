@@ -210,6 +210,9 @@ export function SidePanel({
   const [batchDeleteSessionConfirm, setBatchDeleteSessionConfirm] = useState(false)
   const [batchRemoveProjectConfirm, setBatchRemoveProjectConfirm] = useState(false)
   const [isBatchDeleting, setIsBatchDeleting] = useState(false)
+  // 通知清理确认弹窗
+  const [clearAllConfirm, setClearAllConfirm] = useState(false)
+  const [clearDoneReviewConfirm, setClearDoneReviewConfirm] = useState(false)
 
   const getVisibleSelectionIds = useCallback((kind: 'session' | 'project') => {
     const root = recentsSelectionRootRef.current
@@ -340,6 +343,11 @@ export function SidePanel({
   const notifications = useNotifications()
   const unreadNotificationCount = useUnreadNotificationCount()
   const attentionCount = busyCount + unreadNotificationCount
+  // 通知计数：用于二次确认弹窗
+  const allNotificationsCount = notifications.length
+  const clearableCount = notifications.filter((n: NotificationEntry) =>
+    CLEARABLE_NOTIFICATION_TYPES.includes(n.type),
+  ).length
 
   useEffect(() => {
     return subscribeToConnectionState(setConnectionState)
@@ -1641,7 +1649,7 @@ export function SidePanel({
                         )}
                         <button
                           className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
-                          onClick={() => notificationStore.clearAll()}
+                          onClick={() => setClearAllConfirm(true)}
                         >
                           {t('common:clear')}
                         </button>
@@ -1654,7 +1662,7 @@ export function SidePanel({
                         {notifications.some((n: NotificationEntry) => CLEARABLE_NOTIFICATION_TYPES.includes(n.type)) && (
                           <button
                             className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
-                            onClick={() => notificationStore.clearByTypes(CLEARABLE_NOTIFICATION_TYPES)}
+                            onClick={() => setClearDoneReviewConfirm(true)}
                           >
                             {t('sidebar.clearDoneReview')}
                           </button>
@@ -1703,7 +1711,7 @@ export function SidePanel({
                         )}
                         <button
                           className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
-                          onClick={() => notificationStore.clearAll()}
+                          onClick={() => setClearAllConfirm(true)}
                         >
                           {t('common:clear')}
                         </button>
@@ -1716,7 +1724,7 @@ export function SidePanel({
                         {notifications.some((n: NotificationEntry) => CLEARABLE_NOTIFICATION_TYPES.includes(n.type)) && (
                           <button
                             className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
-                            onClick={() => notificationStore.clearByTypes(CLEARABLE_NOTIFICATION_TYPES)}
+                            onClick={() => setClearDoneReviewConfirm(true)}
                           >
                             {t('sidebar.clearDoneReview')}
                           </button>
@@ -1804,6 +1812,34 @@ export function SidePanel({
         description={t('sidebar.batchRemoveProjectsConfirm', { count: selectedProjectIds.size })}
         confirmText={t('common:remove')}
         variant="warning"
+      />
+
+      {/* 清除全部通知确认弹窗 */}
+      <ConfirmDialog
+        isOpen={clearAllConfirm}
+        onClose={() => setClearAllConfirm(false)}
+        onConfirm={() => {
+          notificationStore.clearAll()
+          setClearAllConfirm(false)
+        }}
+        title={t('sidebar.clearAllNotifications')}
+        description={t('sidebar.clearAllNotificationsConfirm', { count: allNotificationsCount })}
+        confirmText={t('common:clear')}
+        variant="danger"
+      />
+
+      {/* 清除完成与审判通知确认弹窗 */}
+      <ConfirmDialog
+        isOpen={clearDoneReviewConfirm}
+        onClose={() => setClearDoneReviewConfirm(false)}
+        onConfirm={() => {
+          notificationStore.clearByTypes(CLEARABLE_NOTIFICATION_TYPES)
+          setClearDoneReviewConfirm(false)
+        }}
+        title={t('sidebar.clearDoneReviewNotifications')}
+        description={t('sidebar.clearDoneReviewNotificationsConfirm', { count: clearableCount })}
+        confirmText={t('common:clear')}
+        variant="danger"
       />
     </div>
   )
