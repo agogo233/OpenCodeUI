@@ -69,6 +69,11 @@ const TITLE_SUFFIX: Record<NotificationType, string> = {
 // 后端默认初始标题（会话创建时生成、后续被总结标题替换），视为“未固化”占位标题
 const PLACEHOLDER_TITLE_PATTERN = /^New session - \d{4}-\d{2}-\d{2}T/
 
+// 去重时若会话仍在活跃列表，需连带清理的类型（这些状态与活跃列表重复）；
+// error 是「回复失败」操作告警，活跃列表不展示失败信息，排除以免误删。
+// 注意 completed 在会话转 idle 时推送，通常已离开活跃列表；仅当会话再次进入 busy 时才会被此规则命中
+const ACTIVE_DEDUPE_TYPES: ReadonlySet<NotificationType> = new Set(['completed', 'permission', 'question'])
+
 // ============================================
 // 占位标题判定（固化语义）
 // ============================================
@@ -259,11 +264,17 @@ class NotificationStore {
     this.notify()
   }
 
-  /** 同一会话仅保留最新一条（强合并）；sessionId 为空的条目不参与合并。返回移除条数 */
-  dedupeBySession(): number {
+  /**
+   * 同一会话仅保留最新一条（强合并）；sessionId 为空的条目不参与合并。
+   * 传入 activeSessionIds（活跃列表的复合 sessionId 集合）时，命中会话的
+   * completed/permission/question 条目一并移除（活跃列表已覆盖，无需重复），error 保留。
+   * 返回移除条数
+   */
+  dedupeBySession(activeSessionIds?: ReadonlySet<string>): number {
     const seen = new Set<string>()
     const kept: NotificationEntry[] = []
     for (const n of this.state.notifications) {
+      if (n.sessionId && activeSessionIds?.has(n.sessionId) && ACTIVE_DEDUPE_TYPES.has(n.type)) continue
       if (n.sessionId && seen.has(n.sessionId)) continue
       if (n.sessionId) seen.add(n.sessionId)
       kept.push(n)

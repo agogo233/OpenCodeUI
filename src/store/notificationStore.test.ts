@@ -70,6 +70,88 @@ describe('notificationStore.dedupeBySession', () => {
   })
 })
 
+describe('notificationStore.dedupeBySession with active sessions', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    notificationStore.clearAll()
+    notificationStore.dismissAllToasts()
+  })
+
+  it('removes the only completed entry of a session that is currently active', () => {
+    // 旧逻辑会保留这唯一一条；新逻辑因会话活跃而删除 —— 可证伪新分支
+    notificationStore.push('completed', 'A', 'Session completed', 'local::s1')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(1)
+    expect(notificationStore.getSnapshot().notifications).toHaveLength(0)
+    expect(storedCount()).toBe(0)
+  })
+
+  it('keeps the older error while removing the newer completed of an active session', () => {
+    // error 较早、completed 较新：新逻辑保留 error，旧逻辑会保留 completed
+    notificationStore.push('error', 'A', 'Session error', 'local::s1')
+    notificationStore.push('completed', 'A', 'Session completed', 'local::s1')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(1)
+    const list = notificationStore.getSnapshot().notifications
+    expect(list).toHaveLength(1)
+    expect(list[0].type).toBe('error')
+  })
+
+  it('removes permission/question of active sessions but keeps error', () => {
+    notificationStore.push('error', 'A', 'Session error', 'local::s1')
+    notificationStore.push('permission', 'A — Permission', 'bash: ls', 'local::s1')
+    notificationStore.push('question', 'A — Question', 'waiting', 'local::s1')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(2)
+    const list = notificationStore.getSnapshot().notifications
+    expect(list).toHaveLength(1)
+    expect(list[0].type).toBe('error')
+  })
+
+  it('only clears the matching server-scoped key, not the same raw id on another server', () => {
+    notificationStore.push('completed', 'A', 'Session completed', 'local::s1')
+    notificationStore.push('completed', 'A', 'Session completed', 'remote::s1')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(1)
+    const list = notificationStore.getSnapshot().notifications
+    expect(list).toHaveLength(1)
+    expect(list[0].sessionId).toBe('remote::s1')
+  })
+
+  it('still merges non-active permission/question entries to the newest', () => {
+    notificationStore.push('permission', 'B — Permission', 'bash: ls', 'local::s9')
+    notificationStore.push('question', 'B — Question', 'waiting', 'local::s9')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(1)
+    const list = notificationStore.getSnapshot().notifications
+    expect(list).toHaveLength(1)
+    expect(list[0].type).toBe('question')
+  })
+
+  it('keeps empty-sessionId entries even when an active set is provided', () => {
+    notificationStore.push('error', 'Permission reply failed', 'msg', '')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(0)
+    expect(notificationStore.getSnapshot().notifications).toHaveLength(1)
+  })
+
+  it('skips persist/notify when there is nothing to remove', () => {
+    notificationStore.push('completed', 'C', 'Session completed', 'local::s3')
+
+    const subscriber = vi.fn()
+    const unsubscribe = notificationStore.subscribe(subscriber)
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+
+    expect(notificationStore.dedupeBySession(new Set(['local::s1']))).toBe(0)
+    expect(subscriber).not.toHaveBeenCalled()
+    expect(setItemSpy).not.toHaveBeenCalled()
+    expect(storedCount()).toBe(1)
+
+    unsubscribe()
+    setItemSpy.mockRestore()
+  })
+})
+
 describe('notificationStore.clearByTypes', () => {
   beforeEach(() => {
     localStorage.clear()
