@@ -1,11 +1,10 @@
 name: Build & Push Frontend Docker Image (beta)
 
-# 仅供 v2 迁移分支（sync/upstream-0.7.30、v2）使用：这些分支的镜像统一打 beta 标签，
-# 与 main 的 latest / dev 的 dev 区分，便于并行验证而不影响正式标签。
+# main（v2 线）镜像统一打 beta 标签，与正式发布区分，便于并行验证而不影响正式标签。
 
 on:
   push:
-    branches: [sync/upstream-0.7.30, v2]
+    branches: [main]
     paths:
       - 'src/**'
       - 'public/**'
