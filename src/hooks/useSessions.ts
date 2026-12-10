@@ -4,6 +4,7 @@ import { serverStore } from '../store/serverStore'
 import { pinnedSessionsStore } from '../store/pinnedSessionsStore'
 import { sessionIndexStore } from '../store/sessionIndexStore'
 import { isSameDirectory } from '../utils'
+import { isReviewerSession } from '../utils/reviewerSession'
 
 /** 稳定引用：useSyncExternalStore 每次渲染拿到同一个 subscribe，避免反复解绑 */
 const subscribeServerStore = serverStore.subscribe.bind(serverStore)
@@ -102,9 +103,13 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
   }, [needsDirectoryFetch, normalizedDirectory, serverKey])
 
   const filteredSessions = useMemo(() => {
+    // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）
+    const visible = directorySessions.filter(session =>
+      !isReviewerSession({ title: session.title, directory: session.location?.directory }),
+    )
     const term = search.trim().toLowerCase()
-    if (!term) return directorySessions
-    return directorySessions.filter(session => {
+    if (!term) return visible
+    return visible.filter(session => {
       const title = (session.title ?? '').toLowerCase()
       return title.includes(term) || session.id.toLowerCase().includes(term)
     })
