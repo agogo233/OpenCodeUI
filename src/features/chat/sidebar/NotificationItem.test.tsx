@@ -15,6 +15,7 @@ vi.mock('../../../store/notificationStore', () => ({
     markRead: markReadMock,
     dismiss: dismissMock,
   },
+  isSettleableEntry: () => false,
 }))
 
 vi.mock('../../../hooks/useInputCapabilities', () => ({

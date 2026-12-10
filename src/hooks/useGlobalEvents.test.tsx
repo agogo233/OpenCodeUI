@@ -21,6 +21,7 @@ const {
   getFocusedSessionIdMock,
   getSessionAndDescendantsMock,
   notificationPushMock,
+  notificationSettleMock,
   playNotificationSoundDedupedMock,
   getSoundSnapshotMock,
   isSystemEnabledMock,
@@ -68,6 +69,7 @@ const {
     getFocusedSessionIdMock: vi.fn<() => string | null>(() => null),
     getSessionAndDescendantsMock: vi.fn((sessionId: string) => [sessionId]),
     notificationPushMock: vi.fn(),
+    notificationSettleMock: vi.fn(),
     playNotificationSoundDedupedMock: vi.fn(),
     isSystemEnabledMock: vi.fn((type: string) => type !== 'permission'),
     applyServerConnectedTimestampMock: vi.fn(),
@@ -192,6 +194,7 @@ vi.mock('../store/activeSessionStore', () => ({
 vi.mock('../store/notificationStore', () => ({
   notificationStore: {
     push: notificationPushMock,
+    settleSessionTitles: notificationSettleMock,
   },
 }))
 
@@ -230,6 +233,7 @@ describe('useGlobalEvents', () => {
     getFocusedSessionIdMock.mockReset()
     getSessionAndDescendantsMock.mockReset()
     notificationPushMock.mockReset()
+    notificationSettleMock.mockReset()
     playNotificationSoundDedupedMock.mockReset()
     getSoundSnapshotMock.mockReset()
     isSystemEnabledMock.mockReset()
