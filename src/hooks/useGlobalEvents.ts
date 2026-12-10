@@ -1082,6 +1082,8 @@ export function useGlobalEvents(directories?: string[]) {
           // 且带 slug/version 等创建期字段。
           const scopedId = scope(data.sessionID)
           activeSessionStore.setSessionMeta(scopedId, data.title, data.location?.directory)
+          // 真标题到达：固化通知历史中的占位标题（幂等，仅覆盖未固化条目）
+          notificationStore.settleSessionTitles(scopedId, data.title)
 
           if (data.parentID) {
             // session.created 的负载是**创建记录**（没有 cost/tokens/time.updated 等），
@@ -1175,6 +1177,8 @@ export function useGlobalEvents(directories?: string[]) {
         onSessionRenamed: data => {
           const scopedId = scope(data.sessionID)
           activeSessionStore.setSessionMeta(scopedId, data.title, undefined)
+          // 真标题到达：固化通知历史中的占位标题（幂等，仅覆盖未固化条目）
+          notificationStore.settleSessionTitles(scopedId, data.title)
           // 交接缓存里的标题同步更新：否则 TTL 内从列表点进去会显示旧标题
           if (data.title) sessionInfoCache.update(serverId, data.sessionID, { title: data.title })
           if (data.title && messageStore.getSessionState(scopedId)) {
