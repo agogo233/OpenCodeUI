@@ -304,6 +304,12 @@ export function SidePanel({
   // Active sessions
   const busySessions = useBusySessions()
   const busyCount = useBusyCount()
+  // 活跃会话的复合 sessionId 集合，供通知去重时清理与活跃列表重复的条目。
+  // 与清空按钮作用于原始 store 的口径一致；reviewer 审判会话本就不产生通知，实际无差异。
+  const activeSessionKeySet = useMemo(
+    () => new Set(busySessions.map(entry => entry.sessionId)),
+    [busySessions],
+  )
   useSyncExternalStore(
     childSessionStore.subscribe,
     childSessionStore.getVersion,
@@ -1576,7 +1582,7 @@ export function SidePanel({
                         </button>
                         <button
                           className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
-                          onClick={() => notificationStore.dedupeBySession()}
+                          onClick={() => notificationStore.dedupeBySession(activeSessionKeySet)}
                         >
                           {t('sidebar.dedupe')}
                         </button>
@@ -1638,7 +1644,7 @@ export function SidePanel({
                         </button>
                         <button
                           className="text-[length:var(--fs-xxs)] text-text-400 hover:text-text-200 px-1.5 py-0.5 rounded-md hover:bg-bg-200 transition-all duration-150 active:scale-95"
-                          onClick={() => notificationStore.dedupeBySession()}
+                          onClick={() => notificationStore.dedupeBySession(activeSessionKeySet)}
                         >
                           {t('sidebar.dedupe')}
                         </button>
