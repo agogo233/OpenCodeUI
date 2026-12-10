@@ -1,12 +1,8 @@
 name: Build & Push Reasonix Docker Image
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'docker/Dockerfile.reasonix'
-      - 'docker/entrypoint-reasonix.sh'
-      - 'docker/reasonix-config.toml'
+  # 升级窗口：仅手动触发（workflow_dispatch），避免改写 main 时自动覆盖 latest 镜像；
+  # 部署稳定后可恢复 push 触发。
   workflow_dispatch:
 
 concurrency:

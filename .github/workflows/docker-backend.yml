@@ -1,15 +1,8 @@
 name: Build & Push Backend Docker Image
 
 on:
-  push:
-    branches: [main, dev]
-    paths:
-      - 'docker/Dockerfile.backend'
-      - 'docker/backend-entrypoint.sh'
-      - '.github/workflows/docker-backend.yml'
-  # schedule:
-  #   # 每天自动重建，跟进 opencode 最新版本
-  #   - cron: '0 4 * * *'
+  # 升级窗口：仅手动触发（workflow_dispatch），避免改写 main 时自动覆盖 latest 镜像；
+  # 部署稳定后可恢复 push 触发。
   workflow_dispatch:
 
 concurrency:

@@ -1,25 +1,8 @@
 name: Build & Push Frontend Docker Image
 
 on:
-  push:
-    # dev 推送即重建（tag: dev），main 推送出 latest —— 和 Pages 部署同节奏
-    branches: [main, dev]
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'index.html'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'vite.config.ts'
-      - 'tsconfig*.json'
-      - 'docker/Dockerfile.frontend'
-      - 'docker/Caddyfile'
-      - 'docker/Caddyfile.standalone'
-      - '.github/workflows/docker-frontend.yml'
-      - 'docker/Caddyfile.auth'
-      - 'docker/Caddyfile.reasonix'
-      - 'docker/entrypoint-frontend.sh'
-      - 'scripts/**'
+  # 升级窗口：仅手动触发（workflow_dispatch），避免改写 main 时自动覆盖 latest 镜像；
+  # 部署稳定后可恢复 push 触发。
   workflow_dispatch:
 
 concurrency:
