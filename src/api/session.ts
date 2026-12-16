@@ -28,6 +28,7 @@ import { normalizeFileDiffs } from '../types/api/file'
 import type { FileDiff, Session, SessionListParams, SessionRevert, SessionStatusMap } from './types'
 import type { SessionTransferData, SessionInboxInfo } from '@opencode/client/promise'
 import { sessionInfoCache } from '../store/sessionInfoCache'
+import { isReviewerPurgeCandidate } from '../utils/reviewerSession'
 
 // ============================================
 // 会话状态
@@ -243,6 +244,46 @@ export async function deleteSession(sessionId: string, _directory?: string, serv
   // 删掉的会话不该在 TTL 内还命中交接缓存
   sessionInfoCache.forget(target.serverId, sessionId)
   return true
+}
+
+/**
+ * 清理 reviewer 自动审判会话（Auto Permissions review）残留孤儿。
+ * 不传 directory = 全局枚举（v2 list 不带 location 即全量）。
+ *
+ * cursor 分页逐页枚举（v2 用游标翻页，服务端删除不影响已翻过的页），
+ * 按 id 去重收集命中 reviewer 工作目录（opencode-auto-permissions/reviewer）
+ * 的会话后批量删除，单个删除失败不影响整体（Promise.allSettled）。
+ * 不因 title 同名误删用户会话。
+ *
+ * @returns found 发现的 reviewer 会话数；deleted 成功删除数
+ */
+export async function purgeReviewerSessions(serverId?: string): Promise<{ found: number; deleted: number }> {
+  const PAGE = 100
+  const MAX_PAGES = 10
+
+  const collected = new Map<string, Session>()
+  let cursor: string | null | undefined
+  for (let page = 0; ; page += 1) {
+    const result = await listSessionsPage(
+      { parentID: null, order: 'desc', limit: PAGE, ...(cursor ? { cursor } : {}) },
+      serverId,
+    )
+    for (const s of result.data) {
+      if (isReviewerPurgeCandidate({ title: s.title, directory: s.location?.directory })) {
+        collected.set(s.id, s)
+      }
+    }
+    // 返回不足一页 = 已取完全量；否则带游标续页（页数上限兜底异常游标）
+    if (result.data.length < PAGE || !result.next || page >= MAX_PAGES - 1) break
+    cursor = result.next
+  }
+
+  const results = await Promise.allSettled(
+    [...collected.values()].map(s => deleteSession(s.id, s.location?.directory, serverId)),
+  )
+  const deleted = results.filter(r => r.status === 'fulfilled').length
+
+  return { found: collected.size, deleted }
 }
 
 /**

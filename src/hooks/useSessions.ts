@@ -3,6 +3,7 @@ import { createSession, deleteSession, type ApiSession } from '../api'
 import { serverStore } from '../store/serverStore'
 import { pinnedSessionsStore } from '../store/pinnedSessionsStore'
 import { sessionIndexStore } from '../store/sessionIndexStore'
+import { useReviewerSessionHidden } from '../store/reviewerSessionVisibilityStore'
 import { isSameDirectory } from '../utils'
 import { isReviewerSession } from '../utils/reviewerSession'
 
@@ -74,6 +75,8 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
 
   const [search, setSearch] = useState(initialSearch)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
+  // 「隐藏审查会话」开关：开=过滤列表；关=全量显示
+  const hideReviewer = useReviewerSessionHidden()
   // 展开量跟「服务器 + 目录 + 搜索词」绑定：切走后不把旧展开量带过去
   const listKey = `${serverKey}\0${normalizedDirectory ?? ''}\0${search}\0${pageSize}`
   const [slice, setSlice] = useState({ key: listKey, limit: pageSize })
@@ -103,17 +106,19 @@ export function useSessions(options: UseSessionsOptions = {}): UseSessionsResult
   }, [needsDirectoryFetch, normalizedDirectory, serverKey])
 
   const filteredSessions = useMemo(() => {
-    // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）
-    const visible = directorySessions.filter(session =>
-      !isReviewerSession({ title: session.title, directory: session.location?.directory }),
-    )
+    // 隐藏 reviewer 自动审判会话（仅在审判期间短暂存在于 /tmp，无浏览价值）；开关关闭时全量显示
+    const visible = hideReviewer
+      ? directorySessions.filter(session =>
+          !isReviewerSession({ title: session.title, directory: session.location?.directory }),
+        )
+      : directorySessions
     const term = search.trim().toLowerCase()
     if (!term) return visible
     return visible.filter(session => {
       const title = (session.title ?? '').toLowerCase()
       return title.includes(term) || session.id.toLowerCase().includes(term)
     })
-  }, [directorySessions, search])
+  }, [directorySessions, search, hideReviewer])
 
   const sessions = useMemo(() => filteredSessions.slice(0, limit), [filteredSessions, limit])
   const searching = search.trim().length > 0

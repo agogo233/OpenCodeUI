@@ -64,4 +64,50 @@ describe('settingsBackup', () => {
     expect(localStorage.getItem('opencode:toast-enabled')).toBe('false')
     expect(sessionStorage.getItem('opencode-active-server')).toBe('local')
   })
+
+  it('exports the reviewer visibility default when never set', async () => {
+    const { exportSettingsBackup } = await import('./settingsBackup')
+    const { data } = await exportSettingsBackup()
+    const backup = JSON.parse(new TextDecoder().decode(data)) as { modules: Record<string, unknown> }
+    // 可选模块：未设置过 → 默认隐藏
+    expect((backup.modules.reviewerVisibility as { hidden: boolean }).hidden).toBe(true)
+  })
+
+  it('round-trips the reviewer visibility setting', async () => {
+    localStorage.setItem('opencode:reviewer-session-hidden', 'false')
+
+    const { exportSettingsBackup, importSettingsBackup } = await import('./settingsBackup')
+    const { reviewerSessionVisibilityStore } = await import('../store/reviewerSessionVisibilityStore')
+    const { data, fileName } = await exportSettingsBackup()
+    const file = new File([new TextDecoder().decode(data)], fileName, { type: 'application/json' })
+
+    // 经 store 切到隐藏开启（内存与 localStorage 同步为 true）
+    reviewerSessionVisibilityStore.setHidden(true)
+    expect(localStorage.getItem('opencode:reviewer-session-hidden')).toBe('true')
+
+    await importSettingsBackup(file)
+
+    expect(localStorage.getItem('opencode:reviewer-session-hidden')).toBe('false')
+    expect(reviewerSessionVisibilityStore.getSnapshot()).toBe(false)
+  })
+
+  it('tolerates old backups without the optional reviewerVisibility module', async () => {
+    const { exportSettingsBackup, importSettingsBackup } = await import('./settingsBackup')
+    const { reviewerSessionVisibilityStore } = await import('../store/reviewerSessionVisibilityStore')
+    const { data, fileName } = await exportSettingsBackup()
+
+    // 模拟旧备份：删掉可选模块
+    const oldBackup = JSON.parse(new TextDecoder().decode(data)) as { modules: Record<string, unknown> }
+    delete oldBackup.modules.reviewerVisibility
+
+    reviewerSessionVisibilityStore.setHidden(false)
+    expect(localStorage.getItem('opencode:reviewer-session-hidden')).toBe('false')
+
+    const file = new File([JSON.stringify(oldBackup)], fileName, { type: 'application/json' })
+    await importSettingsBackup(file)
+
+    // 缺模块时保留当前值
+    expect(localStorage.getItem('opencode:reviewer-session-hidden')).toBe('false')
+    expect(reviewerSessionVisibilityStore.getSnapshot()).toBe(false)
+  })
 })

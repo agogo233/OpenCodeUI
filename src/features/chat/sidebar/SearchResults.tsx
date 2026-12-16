@@ -15,6 +15,8 @@ import { getSessions, type ApiSession } from '../../../api'
 import { makeSessionKey } from '../../../utils/sessionKey'
 import { sessionDisplayTitle } from '../../../utils/sessionTitle'
 import { serverStore, subscribeServerStore } from '../../../store/serverStore'
+import { useReviewerSessionHidden } from '../../../store/reviewerSessionVisibilityStore'
+import { isReviewerSession } from '../../../utils/reviewerSession'
 import { multiServerStore, useMultiServerStore } from '../../../store/multiServerStore'
 import { useDirectory } from '../../../contexts/useDirectory'
 import { readServerWorkspaces } from '../../../utils/serverWorkspaces'
@@ -98,6 +100,8 @@ function ServerSearchGroup({
   const [sessions, setSessions] = useState<ApiSession[]>([])
   const [isLoadingSessions, setIsLoadingSessions] = useState(false)
   const requestIdRef = useRef(0)
+  // 「隐藏审查会话」开关：开=搜索结果过滤；切换即重搜（effect 依赖变化触发）
+  const hideReviewer = useReviewerSessionHidden()
 
   useEffect(() => {
     const terms = splitTerms(search)
@@ -112,7 +116,14 @@ function ServerSearchGroup({
       // 官方命令面板同款：只要根会话（parentID: null），limit 50
       getSessions({ parentID: null, search, limit: 50 }, serverId)
         .then(data => {
-          if (requestId === requestIdRef.current) setSessions(data)
+          if (requestId === requestIdRef.current) {
+            // 隐藏 reviewer 自动审判会话；开关关闭时全量显示
+            setSessions(
+              hideReviewer
+                ? data.filter(s => !isReviewerSession({ title: s.title, directory: s.location?.directory }))
+                : data,
+            )
+          }
         })
         .catch(() => {
           if (requestId === requestIdRef.current) setSessions([])
@@ -122,7 +133,7 @@ function ServerSearchGroup({
         })
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [search, serverId])
+  }, [search, serverId, hideReviewer])
 
   const hasMatch = serverMatched || matchedFolders.length > 0 || sessions.length > 0
   if (!hasMatch) return null
