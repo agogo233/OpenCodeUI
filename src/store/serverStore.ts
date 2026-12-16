@@ -1147,20 +1147,15 @@ class ServerStore {
     const server = this.withRuntimeServerUrl(storedServer)
     const checkSeq = (this.healthCheckSeqMap.get(serverId) ?? 0) + 1
     this.healthCheckSeqMap.set(serverId, checkSeq)
-    // v2 的健康端点是 GET /global/health（GlobalApi 提供，返回
-    // { healthy: true, version }，无需实例上下文）；/api/info 属于实例路由，
-    // 在部分后端构建上不可用。v2 服务器会对未知路径回退到 SPA HTML，因此
-    // 打错路径会得到 200 + text/html 而不是 404，务必探真实存在的端点。
+    // v2 没有 v1 的 /global/health；官方客户端用 server.info()
+    // （GET /api/info，返回 { version, pid, urls, paths }）做健康探测。
+    // v2 服务器会对未知路径回退到 SPA HTML，因此打到 v1 路径会 200 + text/html。
     //
     // 必须探**当前生效地址**而非 `server.url`（后者只是第一行的镜像）：
     // 多地址服务器切到备用入口后，实际请求全走 getServerBaseUrl，
     // 健康灯却去敲主地址，主地址死、备用活着就会显示红叉——
     // 面板说连不上，实际用得好好的。
-    //
-    // standalone 部署 local 的 url 是相对前缀 `/api`，Caddy 反代会剥掉一层
-    // `/api`，浏览器侧拼 `/api/global/health`，到后端正好是 `/global/health`；
-    // 直连后端的服务器拼出来就是 `http://host:4096/global/health`。
-    const healthUrl = `${this.getActiveEndpointUrl(serverId)}/global/health`
+    const healthUrl = `${this.getActiveEndpointUrl(serverId)}/api/info`
 
     const commitHealth = (health: ServerHealth) => {
       if (this.healthCheckSeqMap.get(serverId) === checkSeq) {
@@ -1219,8 +1214,8 @@ class ServerStore {
             latency,
             lastCheck: Date.now(),
             error: contentType.includes('text/html')
-              ? 'Server returned HTML instead of OpenCode health JSON. Check the URL path.'
-              : 'Server did not return OpenCode health JSON',
+              ? 'Server returned HTML instead of OpenCode server info JSON. Check the URL path.'
+              : 'Server did not return OpenCode server info JSON',
             details,
           }
           return commitHealth(health)
@@ -1234,13 +1229,13 @@ class ServerStore {
             status: 'error',
             latency,
             lastCheck: Date.now(),
-            error: 'Invalid OpenCode health JSON',
+            error: 'Invalid OpenCode server info JSON',
             details,
           }
           return commitHealth(health)
         }
 
-        // /global/health 返回 { healthy: true, version }：能返回 version 即视为健康
+        // v2 的 server info 没有 healthy 字段：能返回 version 即视为健康
         if (!isRecord(data) || typeof data.version !== 'string' || !data.version.trim()) {
           const health: ServerHealth = {
             status: 'error',
@@ -1305,13 +1300,13 @@ class ServerStore {
    *
    * 与 checkHealth 的区别：**不写 healthMap、不通知订阅方**。它是 per-endpoint
    * 的事实采集，读写它的只有探测循环；把结果塞进 per-server 的 healthMap 会污染
-   * 服务器卡片上的健康灯。探测端点用 GET /global/health（无副作用，且能同时验证
+   * 服务器卡片上的健康灯。探测端点用 GET /api/info（无副作用，且能同时验证
    * 服务端身份——返回 401 说明地址可达但凭据不对，也算「可达」）。
    *
    * @returns 可达时带延迟；不可达返回 null（超时/网络错误/非 JSON 响应）
    */
   async probeEndpoint(url: string, auth: ServerAuth | undefined, timeoutMs = 4000): Promise<number | null> {
-    const target = `${url.replace(/\/+$/, '')}/global/health`
+    const target = `${url.replace(/\/+$/, '')}/api/info`
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
     const startTime = Date.now()
