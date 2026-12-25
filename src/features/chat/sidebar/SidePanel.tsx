@@ -29,7 +29,7 @@ import {
   FolderMinusIcon,
   CheckIcon,
 } from '../../../components/Icons'
-import { useDirectory, useKeybindingLabel, useVcsInfo } from '../../../hooks'
+import { useDirectory, useKeybindingLabel, useVcsInfo, useCompletedSessions } from '../../../hooks'
 import { useSessionContext } from '../../../contexts/useSessionContext'
 import { useLayoutStore, childSessionStore } from '../../../store'
 import { useBusySessions, useBusyCount, type ActiveSessionEntry } from '../../../store/activeSessionStore'
@@ -162,6 +162,8 @@ export function SidePanel({
   })
   const [projectsExpanded, setProjectsExpanded] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<'recents' | 'active'>('recents')
+  // 活跃 tab 内视图：运行中 / 全部历史（默认运行中，保留原行为）
+  const [activeView, setActiveView] = useState<'running' | 'history'>('running')
   const [expandedRecentProjectIds, setExpandedRecentProjectIds] = useState<string[]>([])
 
   // ---- 编辑模式状态 ----
@@ -873,6 +875,17 @@ export function SidePanel({
     [multiServerConfig.enabled, addDirectory, onSelectSession, onCloseMobile],
   )
 
+  // 「全部历史」视图数据源：活跃服务器全部文件夹的已完成（非运行中）会话
+  const completedSessions = useCompletedSessions()
+  // 历史视图跨文件夹：点击时始终注册目录（与活跃/通知条目同款口径），
+  // 并附加作用域服务器，多服务器模式下归属正确
+  const handleSelectHistory = useCallback(
+    (session: ApiSession) => {
+      handleSelectActive({ ...session, serverId: completedSessions.serverId } as ApiSession & { serverId?: string })
+    },
+    [handleSelectActive, completedSessions.serverId],
+  )
+
   const renderActiveSessionNode = useCallback(
     function renderActiveSessionNode(entry: (typeof busySessions)[number], level = 0): ReactNode {
       // entry.sessionId 是复合 key（serverId::sessionId），解析出服务器与原始 id
@@ -1541,6 +1554,63 @@ export function SidePanel({
                   {t('sidebar.activeStatusStale')}
                 </div>
               )}
+
+              {/* 视图切换：运行中 / 全部历史 */}
+              <div className="flex items-center gap-0.5 mx-1 mb-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('running')}
+                  className={`flex-1 px-2 py-1 rounded-md text-[length:var(--fs-xxs)] font-medium transition-colors duration-150 ${
+                    activeView === 'running'
+                      ? 'bg-bg-200 text-text-100'
+                      : 'text-text-400 hover:text-text-300 hover:bg-bg-200/40'
+                  }`}
+                >
+                  {t('sidebar.activeRunning')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('history')}
+                  className={`flex-1 px-2 py-1 rounded-md text-[length:var(--fs-xxs)] font-medium transition-colors duration-150 ${
+                    activeView === 'history'
+                      ? 'bg-bg-200 text-text-100'
+                      : 'text-text-400 hover:text-text-300 hover:bg-bg-200/40'
+                  }`}
+                >
+                  {t('sidebar.allHistory')}
+                </button>
+              </div>
+
+              {activeView === 'history' ? (
+                /* ===== 全部历史视图：活跃服务器全部文件夹的已完成会话 ===== */
+                completedSessions.ready && completedSessions.sessions.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-text-400 opacity-60">
+                    <p className="text-[length:var(--fs-sm)]">{t('sidebar.noCompletedSessions')}</p>
+                  </div>
+                ) : (
+                  <SessionList
+                    sessions={completedSessions.sessions}
+                    selectedId={selectedSessionId}
+                    isLoading={completedSessions.isLoading}
+                    isLoadingMore={completedSessions.isLoadingMore}
+                    hasMore={completedSessions.hasMore}
+                    search=""
+                    onSearchChange={() => {}}
+                    onSelect={handleSelectHistory}
+                    onDelete={handleDeleteSession}
+                    onRename={handleRename}
+                    onLoadMore={completedSessions.loadMore}
+                    onNewChat={onNewSession}
+                    showHeader={false}
+                    grouped
+                    density="compact"
+                    showStats
+                    showDirectory
+                    serverId={completedSessions.serverId}
+                  />
+                )
+              ) : (
+                <>
               {mergedBusySessions.length === 0 && notifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-text-400 opacity-60">
                   <p className="text-[length:var(--fs-sm)]">{t('sidebar.noActiveSessions')}</p>
@@ -1676,6 +1746,8 @@ export function SidePanel({
                     )
                   })}
                 </div>
+              )}
+                </>
               )}
             </div>
           )}
