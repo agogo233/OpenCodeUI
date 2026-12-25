@@ -107,10 +107,12 @@ export async function executeCommand(
 ): Promise<void> {
   const target = resolveSessionTarget(sessionId, serverId)
   const sdk = getSDKClient(target.serverId)
+  if (agent) {
+    await sdk.session.switchAgent({ sessionID: target.sessionId, agent })
+  }
   await sdk.session.command({
     sessionID: target.sessionId,
     name: command,
     text: args,
-    ...(agent ? { agent } : {}),
   })
 }

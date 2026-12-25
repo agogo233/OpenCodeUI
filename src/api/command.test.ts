@@ -3,6 +3,7 @@ import { executeCommand, getCommands } from './command'
 
 const listMock = vi.fn()
 const sessionCommandMock = vi.fn()
+const switchAgentMock = vi.fn()
 
 vi.mock('./sdk', () => ({
   getSDKClient: () => ({
@@ -11,6 +12,7 @@ vi.mock('./sdk', () => ({
     },
     session: {
       command: (...args: unknown[]) => sessionCommandMock(...args),
+      switchAgent: (...args: unknown[]) => switchAgentMock(...args),
     },
   }),
   unwrap: (result: { data?: unknown }) => result.data,
@@ -25,28 +27,32 @@ vi.mock('../store/serverStore', () => ({
 describe('executeCommand', () => {
   beforeEach(() => {
     sessionCommandMock.mockReset()
+    switchAgentMock.mockReset()
   })
 
-  it('forwards agent to the session command request when provided', async () => {
+  it('switches to the agent before running the command when agent is provided', async () => {
     sessionCommandMock.mockResolvedValue({ data: { ok: true } })
+    switchAgentMock.mockResolvedValue({})
 
     await executeCommand('session-1', 'review', 'src/App.tsx', '/workspace/demo', 'srv-1', 'plan')
 
-    expect(sessionCommandMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sessionID: 'session-1',
-        name: 'review',
-        text: 'src/App.tsx',
-        agent: 'plan',
-      }),
-    )
+    expect(switchAgentMock).toHaveBeenCalledWith({ sessionID: 'session-1', agent: 'plan' })
+    expect(sessionCommandMock).toHaveBeenCalledWith({
+      sessionID: 'session-1',
+      name: 'review',
+      text: 'src/App.tsx',
+    })
+    const switchCall = switchAgentMock.mock.invocationCallOrder[0]
+    const commandCall = sessionCommandMock.mock.invocationCallOrder[0]
+    expect(switchCall).toBeLessThan(commandCall)
   })
 
-  it('omits agent field when not provided', async () => {
+  it('omits agent switching when agent is not provided', async () => {
     sessionCommandMock.mockResolvedValue({ data: { ok: true } })
 
     await executeCommand('session-1', 'review', 'src/App.tsx', '/workspace/demo', 'srv-1')
 
+    expect(switchAgentMock).not.toHaveBeenCalled()
     const params = sessionCommandMock.mock.calls[0][0] as Record<string, unknown>
     expect(params.name).toBe('review')
     expect(params.text).toBe('src/App.tsx')
