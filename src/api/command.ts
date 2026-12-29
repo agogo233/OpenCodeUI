@@ -104,9 +104,16 @@ export async function executeCommand(
   _directory?: string,
   serverId?: string,
   agent?: string,
+  model?: { id: string; providerID: string },
 ): Promise<void> {
   const target = resolveSessionTarget(sessionId, serverId)
   const sdk = getSDKClient(target.serverId)
+  if (model) {
+    await sdk.session.switchModel({
+      sessionID: target.sessionId,
+      model: { id: model.id, providerID: model.providerID },
+    })
+  }
   if (agent) {
     await sdk.session.switchAgent({ sessionID: target.sessionId, agent })
   }

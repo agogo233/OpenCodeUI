@@ -422,7 +422,7 @@ const inflightCompactions = new Map<string, Promise<boolean>>()
 
 export async function summarizeSession(
   sessionId: string,
-  params?: { providerID?: string; modelID?: string; auto?: boolean },
+  params?: { providerID?: string; modelID?: string; agent?: string; auto?: boolean },
   _directory?: string,
   serverId?: string,
 ): Promise<boolean> {
@@ -439,6 +439,9 @@ export async function summarizeSession(
           sessionID: target.sessionId,
           model: { id: params.modelID, providerID: params.providerID },
         })
+      }
+      if (params?.agent) {
+        await sdk.session.switchAgent({ sessionID: target.sessionId, agent: params.agent })
       }
       await sdk.session.compact({ sessionID: target.sessionId })
       return true

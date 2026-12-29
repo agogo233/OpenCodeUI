@@ -336,7 +336,15 @@ describe('useChatSession handleCommand', () => {
       await Promise.resolve()
     })
 
-    expect(executeCommandMock).toHaveBeenCalledWith('session-1', 'review', 'src/App.tsx', '/workspace/demo', 'local')
+    expect(executeCommandMock).toHaveBeenCalledWith(
+      'session-1',
+      'review',
+      'src/App.tsx',
+      '/workspace/demo',
+      'local',
+      undefined,
+      { id: 'model-1', providerID: 'provider-1' },
+    )
     expect(settled).toBe(true)
     expect(commandResult).toBe(true)
   })

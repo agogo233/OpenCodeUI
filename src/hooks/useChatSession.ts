@@ -1487,7 +1487,7 @@ export function useChatSession({
           // Do not keep the draft alive until the long-running compaction finishes.
           void summarizeSession(
             sessionId,
-            { providerID: currentModel.providerID, modelID: currentModel.id },
+            { providerID: currentModel.providerID, modelID: currentModel.id, agent },
             effectiveDirectory,
             paneServerId,
           ).catch(err => {
@@ -1499,13 +1499,12 @@ export function useChatSession({
 
         // Keep command submission semantics aligned with normal messages:
         // once the command is dispatched, clear the draft immediately.
-        // agent 为空时不带第 6 参，保持 executeCommand 的 5 参调用形态
-        void (agent
-          ? executeCommand(sessionId, command, args, effectiveDirectory, paneServerId, agent)
-          : executeCommand(sessionId, command, args, effectiveDirectory, paneServerId)
-        ).catch(err => {
-          handleError('execute command', err)
-        })
+        const commandModel = currentModel ? { id: currentModel.id, providerID: currentModel.providerID } : undefined
+        void executeCommand(sessionId, command, args, effectiveDirectory, paneServerId, agent, commandModel).catch(
+          err => {
+            handleError('execute command', err)
+          },
+        )
 
         return true
       } catch (err) {
