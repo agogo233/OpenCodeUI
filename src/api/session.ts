@@ -422,7 +422,7 @@ const inflightCompactions = new Map<string, Promise<boolean>>()
 
 export async function summarizeSession(
   sessionId: string,
-  _params?: { providerID?: string; modelID?: string; auto?: boolean },
+  params?: { providerID?: string; modelID?: string; auto?: boolean },
   _directory?: string,
   serverId?: string,
 ): Promise<boolean> {
@@ -434,6 +434,12 @@ export async function summarizeSession(
   const sdk = getSDKClient(target.serverId)
   const request = (async () => {
     try {
+      if (params?.providerID && params?.modelID) {
+        await sdk.session.switchModel({
+          sessionID: target.sessionId,
+          model: { id: params.modelID, providerID: params.providerID },
+        })
+      }
       await sdk.session.compact({ sessionID: target.sessionId })
       return true
     } finally {
