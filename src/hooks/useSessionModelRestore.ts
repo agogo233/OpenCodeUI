@@ -5,10 +5,12 @@
 // 需求：点进某个 session 时，把输入框的模型选择更新成**这个会话正在跑的模型**，
 // 而且只在进入的那一下更新一次（之后用户在输入框里改的模型必须留住）。
 //
-// 模型来源有两条，按可靠性排序：
+// 模型来源，按优先级排序：
 //
+//   0. 用户在输入框手动选过的模型（会话级保存，`handleModelChange`/`handleVariantChange` 写入）——
+//      它比 durable 值更新（后端只在发过消息时才同步），切走再切回要保住用户的选择。
 //   1. durable 会话级模型（`SessionInfo.model`，由 `session.get` 落地，
-//      `session.model.selected` 事件增量维护）——权威值，v2 里「这个会话在用哪个模型」
+//      `session.model.selected` 事件增量维护）——v2 里「这个会话在用哪个模型」
 //      就是这个字段（v1 是挂在每条 user 消息上的）。
 //   2. 最后一条助手消息的 `model`——v2 的助手消息**必带** model，会话级字段还空着时
 //      用它兜底（纯 SSE 暂存出来的会话就属于这种情况）。
@@ -24,7 +26,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { ModelRef } from '@opencode/client/promise'
 import type { Model } from '../api'
 import type { SessionMessageInfo } from '../types/api/event'
-import { findModelByKey } from '../utils/modelUtils'
+import { findModelByKey, getSessionModelSelection } from '../utils/modelUtils'
 
 /** 最后一条带模型的助手消息的 model（v2 助手消息必带） */
 function lastAssistantModel(messages: SessionMessageInfo[]): ModelRef | undefined {
@@ -72,6 +74,20 @@ export function useSessionModelRestore({
     // durable 会话快照还没落地：此刻 sessionModel 缺失只代表「还没读到」，
     // 不代表「这个会话没有模型」，等下一轮
     if (loadState !== 'loaded' && loadState !== 'error') return
+
+    // 用户在输入框手动选过的模型（会话级保存）优先恢复——它比 durable 值更新
+    // （后端只在该会话发过消息才同步），切走再切回要保留用户的选择。
+    const localSaved = getSessionModelSelection(sessionId)
+    if (localSaved) {
+      const localModel = findModelByKey(models, localSaved.modelKey)
+      // 本地保存的模型不在目录里（目录还在拉 / 模型被隐藏 / 已下线）：
+      // 不落锁、也不落兜底链，等目录或后端变化后重试
+      if (!localModel) return
+
+      restoredSessionRef.current = sessionId
+      restoreFromMessage({ providerID: localModel.providerID, modelID: localModel.id }, localSaved.variant ?? null)
+      return
+    }
 
     const target = sessionModel ?? messageModel
     if (!target) {

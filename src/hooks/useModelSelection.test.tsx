@@ -119,7 +119,7 @@ describe('useModelSelection', () => {
     expect(variantPrefs.get('openai:gpt-4o-mini')).toBe('balanced')
   })
 
-  it('persists restored session model to global and session storage', () => {
+  it('persists restored session model to global storage only', () => {
     storage.set(STORAGE_KEY_SELECTED_MODEL, 'openai:gpt-4o-mini')
 
     const { result } = renderHook(() => useModelSelection({ models: MODELS, sessionId: 'session-1' }))
@@ -131,7 +131,8 @@ describe('useModelSelection', () => {
     expect(result.current.selectedModelKey).toBe('openai:gpt-4.1')
     expect(result.current.selectedVariant).toBe('fast')
     expect(storage.get(STORAGE_KEY_SELECTED_MODEL)).toBe('openai:gpt-4.1')
-    expect(sessionSelections.get('session-1')).toEqual({ modelKey: 'openai:gpt-4.1', variant: 'fast' })
+    // restoreFromMessage 只更新内存与全局默认，不再写会话级保存（会话级保存只记录用户手动选择）
+    expect(sessionSelections.get('session-1')).toBeUndefined()
   })
 
   it('restores the last picked model when revisiting a session', () => {

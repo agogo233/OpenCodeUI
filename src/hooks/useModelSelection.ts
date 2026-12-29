@@ -116,14 +116,11 @@ export function useModelSelection({ models, sessionId = null }: UseModelSelectio
 
     if (resolvedModelKey) {
       serverStorage.set(STORAGE_KEY_SELECTED_MODEL, resolvedModelKey)
-      if (sessionId) {
-        saveSessionModelSelection(sessionId, resolvedModelKey, resolvedSelectedVariant)
-      }
       return
     }
 
     serverStorage.remove(STORAGE_KEY_SELECTED_MODEL)
-  }, [resolvedModelKey, resolvedSelectedVariant, sessionId, sessionSelection])
+  }, [resolvedModelKey, sessionId, sessionSelection])
 
   // 切换模型
   const handleModelChange = useCallback(
@@ -138,8 +135,11 @@ export function useModelSelection({ models, sessionId = null }: UseModelSelectio
         selectedModelKey: modelKey,
         selectedVariant: getModelVariantPref(modelKey),
       })
+      if (sessionId) {
+        saveSessionModelSelection(sessionId, modelKey, getModelVariantPref(modelKey))
+      }
     },
-    [resolvedModelKey, resolvedSelectedVariant],
+    [resolvedModelKey, resolvedSelectedVariant, sessionId],
   )
 
   // Variant 变化时保存偏好
@@ -148,9 +148,12 @@ export function useModelSelection({ models, sessionId = null }: UseModelSelectio
       setSelection(prev => ({ ...prev, selectedVariant: variant }))
       if (resolvedModelKey) {
         saveModelVariantPref(resolvedModelKey, variant)
+        if (sessionId) {
+          saveSessionModelSelection(sessionId, resolvedModelKey, variant)
+        }
       }
     },
-    [resolvedModelKey],
+    [resolvedModelKey, sessionId],
   )
 
   // 从消息中恢复模型选择（仅更新内存状态，不写 storage）

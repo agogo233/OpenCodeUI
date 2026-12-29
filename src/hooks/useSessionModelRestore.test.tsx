@@ -256,4 +256,51 @@ describe('useSessionModelRestore', () => {
     await waitFor(() => expect(messageStore.getSessionState(SESSION)?.model).toBeDefined())
     expect(selected()).toBe('openai:gpt-5.4')
   })
+
+  it('手选过模型后切走再切回（重进会话），保留手选而非 durable', () => {
+    act(() => {
+      messageStore.setMessages(SESSION, [assistantMessage('msg-a1', modelRef('mimo-v2.6-flash-free', 'opencode'))], {
+        model: modelRef('mimo-v2.6-flash-free', 'opencode'),
+      })
+    })
+
+    const models = [FIRST, MIMO, DEEPSEEK]
+    const apiRef: { current: SelectionApi | null } = { current: null }
+    const { unmount } = render(<Harness sessionId={SESSION} models={models} apiRef={apiRef} />)
+    // durable 会话模型恢复
+    expect(selected()).toBe('opencode:mimo-v2.6-flash-free')
+
+    // 用户手选 deepseek（未发消息）
+    act(() => {
+      apiRef.current?.handleModelChange('opencode:deepseek-v4.1-flash-free', DEEPSEEK)
+    })
+    expect(selected()).toBe('opencode:deepseek-v4.1-flash-free')
+
+    // 切走再切回：ChatPane 重新挂载，恢复源应优先取手选（durable 仍是 mimo）
+    unmount()
+    render(<Harness sessionId={SESSION} models={models} />)
+    expect(selected()).toBe('opencode:deepseek-v4.1-flash-free')
+  })
+
+  it('本地保存的模型不在目录时不落锁，目录到了再恢复（不落兜底链）', () => {
+    // 预置会话本地保存：KIMI（但初始目录里没有 KIMI）
+    storage.set('session-model-selection', JSON.stringify({ [SESSION]: { modelKey: 'kimi-code-plan-cn:k3-256k' } }))
+    act(() => {
+      messageStore.setMessages(
+        SESSION,
+        [assistantMessage('msg-a1', modelRef('deepseek-v4.1-flash-free', 'opencode', 'high'))],
+        { model: modelRef('deepseek-v4.1-flash-free', 'opencode', 'high') },
+      )
+    })
+
+    const models = [FIRST, MIMO, DEEPSEEK]
+    const { rerender } = render(<Harness sessionId={SESSION} models={models} />)
+    // 本地保存 KIMI 无效（不在目录）→ 不落锁、也不落到 durable（deepseek）兜底链，
+    // 保持初始 fallback（目录第一个）
+    expect(selected()).toBe('openai:gpt-5.4')
+
+    // 目录迟到：KIMI 出现 → 恢复本地保存
+    rerender(<Harness sessionId={SESSION} models={[FIRST, MIMO, DEEPSEEK, KIMI]} />)
+    expect(selected()).toBe('kimi-code-plan-cn:k3-256k')
+  })
 })
