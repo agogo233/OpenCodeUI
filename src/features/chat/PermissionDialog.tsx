@@ -152,6 +152,15 @@ export function PermissionDialog({
                   collapsible={false}
                 />
               )}
+
+              {/* Server-provided hint, e.g. the plugin's background AI review */}
+              {request.message && (
+                <p className="text-[length:var(--fs-sm)] text-text-400 leading-relaxed">
+                  {request.message.startsWith('Auto Permissions is reviewing')
+                    ? t('permissionDialog.aiReviewing')
+                    : request.message}
+                </p>
+              )}
             </div>
 
             {/* Actions */}

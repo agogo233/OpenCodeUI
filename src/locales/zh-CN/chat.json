@@ -176,7 +176,8 @@
     "thisSession": "后端始终",
     "autoApproveEnabled": "前端会临时记住始终允许规则，刷新后清空。",
     "changePermissionSettings": "始终允许将交给后端处理，可在设置中更改。",
-    "applying": "正在应用…"
+    "applying": "正在应用…",
+    "aiReviewing": "AI 评审中：你可以直接点击允许或拒绝，谁先处理以谁为准。"
   },
   "projectDialog": {
     "typePath": "输入路径...",

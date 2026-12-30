@@ -80,6 +80,15 @@ export const InlinePermission = memo(function InlinePermission({
           />
         ) : null)}
 
+      {/* Server-provided hint, e.g. the plugin's background AI review */}
+      {request.message && (
+        <p className="text-[length:var(--fs-sm)] text-text-400 leading-relaxed">
+          {request.message.startsWith('Auto Permissions is reviewing')
+            ? t('permissionDialog.aiReviewing')
+            : request.message}
+        </p>
+      )}
+
       {/* 操作按钮 / 已批准状态 */}
       {resolved ? (
         <div className="flex items-center gap-2 text-[length:var(--fs-sm)] text-text-400">
