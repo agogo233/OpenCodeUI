@@ -13,6 +13,7 @@ import { ContentBlock } from '../../components'
 import { autoApproveStore } from '../../store'
 import { themeStore } from '../../store/themeStore'
 import { extractPermissionDiff } from './permissionDiff'
+import { isAiReviewMessage } from './permissionReviewMessage'
 
 interface InlinePermissionProps {
   request: ApiPermissionRequest
@@ -81,9 +82,9 @@ export const InlinePermission = memo(function InlinePermission({
         ) : null)}
 
       {/* Server-provided hint, e.g. the plugin's background AI review */}
-      {request.message && (
+      {request.message && !resolved && (
         <p className="text-[length:var(--fs-sm)] text-text-400 leading-relaxed">
-          {request.message.startsWith('Auto Permissions is reviewing')
+          {isAiReviewMessage(request.message)
             ? t('permissionDialog.aiReviewing')
             : request.message}
         </p>

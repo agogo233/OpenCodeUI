@@ -6,6 +6,7 @@ import { ContentBlock } from '../../components'
 import { childSessionStore, autoApproveStore } from '../../store'
 import { makeSessionKey, splitSessionKey } from '../../utils/sessionKey'
 import { extractPermissionDiff } from './permissionDiff'
+import { isAiReviewMessage } from './permissionReviewMessage'
 import { usePresence } from '../../hooks'
 import { useChatViewport } from './chatViewport'
 
@@ -154,9 +155,9 @@ export function PermissionDialog({
               )}
 
               {/* Server-provided hint, e.g. the plugin's background AI review */}
-              {request.message && (
+              {request.message && !isReplying && (
                 <p className="text-[length:var(--fs-sm)] text-text-400 leading-relaxed">
-                  {request.message.startsWith('Auto Permissions is reviewing')
+                  {isAiReviewMessage(request.message)
                     ? t('permissionDialog.aiReviewing')
                     : request.message}
                 </p>
