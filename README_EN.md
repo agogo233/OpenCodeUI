@@ -18,7 +18,7 @@ A third-party Web frontend for [OpenCode](https://github.com/anomalyco/opencode)
 - **Full Chat Interface** — Message streaming, Markdown rendering, code highlighting (Shiki)
 - **Built-in Terminal** — Web terminal based on xterm.js with WebGL rendering
 - **File Browsing & Diff** — Browse workspace files, multi-file diff comparison
-- **Theme System** — 3 built-in themes (Eucalyptus / Claude / Breeze), light/dark mode toggle and custom CSS
+- **Theme System** — 7 built-in themes (Eucalyptus / Claude / Breeze / Sakura / Ocean / Dracula / Obsidian), light/dark mode toggle and custom CSS
 - **PWA Support** — Installable as a desktop/mobile app
 - **Mobile Friendly** — Safe area handling, touch optimization, responsive layout
 - **Browser Notifications** — Push notifications when AI replies are complete
@@ -33,11 +33,11 @@ A third-party Web frontend for [OpenCode](https://github.com/anomalyco/opencode)
 | Category          | Technology                     |
 | ----------------- | ------------------------------ |
 | Framework         | React 19 + TypeScript          |
-| Build             | Vite 7                         |
+| Build             | Vite 8                         |
 | Styling           | Tailwind CSS v4                |
 | Code Highlighting | Shiki                          |
 | Terminal          | xterm.js (WebGL)               |
-| Markdown          | react-markdown + remark-gfm    |
+| Markdown          | marked + KaTeX + Mermaid       |
 | Desktop           | Tauri 2                        |
 | Deployment        | Docker (Caddy + Python Router) |
 
@@ -372,6 +372,22 @@ npm run type-check
 ```
 
 GitHub Actions runs the same checks in the `Build Validation` workflow for every PR and every push to `main`.
+
+### Live Integration Tests
+
+Regular unit tests skip real-server cases. The live smoke tests expect OpenCode 2.x servers on ports `4096` and `4199` with password `test123` by default (see the comments atop each live test):
+
+```bash
+# Terminals 1 and 2
+OPENCODE_PASSWORD=test123 opencode serve --port 4096 --hostname 127.0.0.1
+OPENCODE_PASSWORD=test123 opencode serve --port 4199 --hostname 127.0.0.1
+
+# Terminal 3
+npm run test:live
+npm run test:live:reconnect
+```
+
+The PowerShell equivalent is `$env:OPENCODE_PASSWORD='test123'; opencode serve --port 4096 --hostname 127.0.0.1`. `test:live` sends a real `pong` prompt through an OpenCode free model, so it needs network access and valid provider credentials. The reconnect test requires killing and restarting the 4096 server while it runs.
 
 ### Release Preparation
 

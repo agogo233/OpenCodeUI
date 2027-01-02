@@ -33,7 +33,6 @@ import { QueueBubbles } from './QueueBubbles'
 import type { QueuedUserPrompt, QueuedCompaction } from '../../store/inboxStore'
 import {
   buildVisibleMessageEntries,
-  getVisibleMessageForkTargetId,
   type VisibleMessageEntry,
 } from './chatAreaVisibility'
 import { AT_BOTTOM_THRESHOLD_PX } from '../../constants'
@@ -88,7 +87,6 @@ interface ChatAreaProps {
   messages: SessionMessageInfo[]
   visibleMessageEntries?: VisibleMessageEntry[]
   visibleMessages?: SessionMessageInfo[]
-  forkTargetIdMap?: Map<string, string | undefined>
   turnDurationMap?: Map<string, number>
   turnLatestAssistantIds?: Set<string>
   sessionId?: string | null
@@ -139,11 +137,12 @@ interface MessageBodyProps {
   onUndo?: (userMessageId: string) => void
   onFork?: (message: SessionMessageInfo, forkMessageId?: string) => void | Promise<void>
   canUndo?: boolean
-  forkMessageId?: string
   turnDuration?: number
   isTurnLatestAssistant?: boolean
   allowStreamingLayoutAnimation: boolean
   processContentScope?: 'all' | 'process' | 'final' | 'inline'
+  /** 本条渲染是否负责消息级错误/重试（同一消息拆成壳内 + final 两份时只由一份负责） */
+  messageIssueVisible?: boolean
   /** step 完成信息是否由本实例渲染（壳内那截且壳外还有一份时传 false） */
   stepFinishVisible?: boolean
   /** 回合文件变更摘要（渲染在正文末尾、step 信息之前） */
@@ -158,11 +157,11 @@ const MessageBody = memo(function MessageBody({
   onUndo,
   onFork,
   canUndo,
-  forkMessageId,
   turnDuration,
   isTurnLatestAssistant,
   allowStreamingLayoutAnimation,
   processContentScope = 'all',
+  messageIssueVisible = true,
   stepFinishVisible,
   turnDiff,
   sessionId,
@@ -182,7 +181,7 @@ const MessageBody = memo(function MessageBody({
     <div
       ref={registerNode}
       data-message-id={messageId}
-      data-anchor-source-id={forkMessageId ?? messageId}
+      data-anchor-source-id={messageId}
     >
       <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
         <div className={`message-renderer-shell min-w-0 group ${!isUser ? 'w-full' : ''}`}>
@@ -192,10 +191,10 @@ const MessageBody = memo(function MessageBody({
             turnDuration={turnDuration}
             isTurnLatestAssistant={isTurnLatestAssistant}
             processContentScope={processContentScope}
+            messageIssueVisible={messageIssueVisible}
             stepFinishVisible={stepFinishVisible}
             onUndo={undoable ? onUndo : undefined}
             onFork={onFork}
-            forkMessageId={forkMessageId}
             canUndo={undoable ? canUndo : undefined}
             turnDiff={turnDiff}
             sessionId={sessionId}
@@ -218,7 +217,6 @@ interface RowProps {
   onUndo?: (userMessageId: string) => void
   onFork?: (message: SessionMessageInfo, forkMessageId?: string) => void | Promise<void>
   canUndo?: boolean
-  forkMap: Map<string, string | undefined>
   turnDurationMap: Map<string, number>
   turnLatestAssistantIds: Set<string>
   allowStreamingLayoutAnimation: boolean
@@ -238,7 +236,6 @@ const VirtualRow = memo(
     onUndo,
     onFork,
     canUndo,
-    forkMap,
     turnDurationMap,
     turnLatestAssistantIds,
     allowStreamingLayoutAnimation,
@@ -276,7 +273,6 @@ const VirtualRow = memo(
               onUndo={onUndo}
               onFork={onFork}
               canUndo={canUndo}
-              forkMessageId={forkMap.get(item.message.id)}
               turnDuration={turnDurationMap.get(item.message.id)}
               isTurnLatestAssistant={
                 isAssistantMessage(item.message) ? turnLatestAssistantIds.has(item.message.id) : undefined
@@ -304,11 +300,11 @@ const VirtualRow = memo(
                       onUndo={onUndo}
                       onFork={onFork}
                       canUndo={canUndo}
-                      forkMessageId={forkMap.get(child.message.id)}
                       turnDuration={turnDurationMap.get(child.message.id)}
                       isTurnLatestAssistant={turnLatestAssistantIds.has(child.message.id)}
                       allowStreamingLayoutAnimation={allowStreamingLayoutAnimation}
                       processContentScope={child.processContentScope}
+                      messageIssueVisible={item.finalMessage?.id !== child.message.id}
                       // 这条消息的正文还在壳外单独渲染一份 → step 完成信息由壳外那份负责
                       stepFinishVisible={item.finalMessage?.id !== child.message.id}
                     />
@@ -322,7 +318,6 @@ const VirtualRow = memo(
                     onUndo={onUndo}
                     onFork={onFork}
                     canUndo={canUndo}
-                    forkMessageId={forkMap.get(item.finalMessage.id)}
                     turnDuration={turnDurationMap.get(item.finalMessage.id)}
                     isTurnLatestAssistant
                     allowStreamingLayoutAnimation={allowStreamingLayoutAnimation}
@@ -359,7 +354,6 @@ const VirtualRow = memo(
     prev.onUndo === next.onUndo &&
     prev.onFork === next.onFork &&
     prev.canUndo === next.canUndo &&
-    prev.forkMap === next.forkMap &&
     prev.turnDurationMap === next.turnDurationMap &&
     prev.turnLatestAssistantIds === next.turnLatestAssistantIds &&
     prev.allowStreamingLayoutAnimation === next.allowStreamingLayoutAnimation &&
@@ -376,7 +370,6 @@ export const ChatArea = memo(
         messages,
         visibleMessages: visibleMessagesProp,
         visibleMessageEntries: visibleMessageEntriesProp,
-        forkTargetIdMap: forkTargetIdMapProp,
         turnDurationMap: turnDurationMapProp,
         turnLatestAssistantIds: turnLatestAssistantIdsProp,
         sessionId,
@@ -424,10 +417,6 @@ export const ChatArea = memo(
       const visibleMessages = useMemo(
         () => visibleMessagesProp ?? entries.map(e => e.message),
         [entries, visibleMessagesProp],
-      )
-      const forkMap = useMemo(
-        () => forkTargetIdMapProp ?? new Map(entries.map(e => [e.message.id, getVisibleMessageForkTargetId(e)])),
-        [forkTargetIdMapProp, entries],
       )
       const turnDurationMap = useMemo(
         () => turnDurationMapProp ?? buildTurnDurationMap(messages, visibleMessages),
@@ -555,7 +544,7 @@ export const ChatArea = memo(
       const spacerHeight = bottomSpacerHeight(bottomPadding)
       // 贴底判断必须读 ref：wheel→stop 后 state 还没 re-render，
       // 若仍用 state，同一帧的 ResizeObserver 会误判仍可贴底。
-      const shouldAnchorBottom = () => !userScrolledRef.current
+      const shouldAnchorBottom = useCallback(() => !userScrolledRef.current, [userScrolledRef])
 
       // ── 滚动状态（同步计算，不使用 rAF） ──
       // prevState.bottom 仍是几何贴底，给 scrollToBottomIfAtBottom 用。
@@ -589,7 +578,6 @@ export const ChatArea = memo(
       const cachedSizeByKey = useMemo(
         () => buildCachedSizeMap(initialCacheRef.current),
         // 只在 mount 读一次
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         [],
       )
       /**
@@ -699,19 +687,25 @@ export const ChatArea = memo(
       })
 
       // 一次性 overrides（resizeItem + shouldAdjust）——对齐 oc
-      measurementsHolder.current = (virtualizer as any).measurementsCache
+      // virtual-core 的 getScrollOffset / scrollAdjustments 是 private；这里只读它们，
+      // 不改变库行为，用窄类型替代 any，避免把整个 virtualizer 都退化成无类型。
+      const virtualizerPrivates = virtualizer as unknown as {
+        getScrollOffset?: () => number
+        scrollAdjustments?: number
+      }
+      measurementsHolder.current = virtualizer.measurementsCache
       const overridesApplied = useRef(false)
       if (!overridesApplied.current) {
         const origResize = virtualizer.resizeItem
         virtualizer.resizeItem = (index: number, size: number) => {
-          const item = (virtualizer as any).measurementsCache[index]
-          const prev = item ? ((virtualizer as any).itemSizeCache.get(item.key) ?? item.size) : undefined
+          const item = virtualizer.measurementsCache[index]
+          const prev = item ? (virtualizer.itemSizeCache.get(item.key) ?? item.size) : undefined
           const root = scrollRef.current
 
           // dev 诊断：只看视口上方的行——它们的尺寸修正才会引发位置补偿
           if (import.meta.env.DEV && item && prev !== undefined && root) {
             const drift = Math.abs(size - prev)
-            const offset = (virtualizer as any).getScrollOffset?.() ?? 0
+            const offset = virtualizerPrivates.getScrollOffset?.() ?? 0
             if (drift > 4 && item.end <= offset) {
               const stats = sizeDriftRef.current
               stats.count += 1
@@ -756,7 +750,7 @@ export const ChatArea = memo(
           // 离底时的阅读位置由 shouldAdjustScrollPositionOnItemSizeChange
           // （上方条目补偿）+ prepend 锚点负责。
           {
-            const opts = (virtualizer as any).options
+            const opts = virtualizer.options
             const origAnchor = opts.anchorTo
             opts.anchorTo = 'start'
             origResize(index, size)
@@ -779,11 +773,15 @@ export const ChatArea = memo(
             })
           }
         }
-        virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item: VirtualItem, _delta: number, instance: any) => {
+        virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
           if (shouldAnchorBottom()) return false
-          const offset = instance.getScrollOffset?.() ?? 0
+          const instancePrivates = instance as unknown as {
+            getScrollOffset?: () => number
+            scrollAdjustments?: number
+          }
+          const offset = instancePrivates.getScrollOffset?.() ?? 0
           // 只补偿完全在视口上方的行：跨过顶边的行自身变高不会推动下面的内容
-          if (item.end > offset + (instance.scrollAdjustments ?? 0)) return false
+          if (item.end > offset + (instancePrivates.scrollAdjustments ?? 0)) return false
           // 首次测量（还没有缓存尺寸）无论往哪滚都要补偿——否则估算和实测的
           // 差额会一直留在那里；只有「重新测量」在向上滚时跳过，避免
           // 一圈接一圈的尺寸修正把滚动顶得一跳一跳。
@@ -945,7 +943,7 @@ export const ChatArea = memo(
         }
         frame = requestAnimationFrame(tick)
         return () => cancelAnimationFrame(frame)
-      }, [isStreaming, pinToBottom])
+      }, [isStreaming, pinToBottom, userScrolledRef])
 
       // ── 事件处理 ──
       const onScroll = useCallback(() => {
@@ -1042,7 +1040,7 @@ export const ChatArea = memo(
         if (timeline.length === 0) return
         if (!shouldAnchorBottom() || prependLoading.current) return
         pinToBottom()
-      }, [timeline.length, pinToBottom])
+      }, [timeline.length, pinToBottom, shouldAnchorBottom])
 
       // retry/error 出现消失、输入框高度变 → 底部 footer 高度变，贴底时要跟着滚
       // 否则重试条进出后 scrollTop 停在旧位置，看起来没贴底
@@ -1055,7 +1053,7 @@ export const ChatArea = memo(
           if (shouldAnchorBottom()) pinToBottom()
         })
         return () => cancelAnimationFrame(frame)
-      }, [footerPinKey, pinToBottom])
+      }, [footerPinKey, pinToBottom, shouldAnchorBottom])
 
       // 用户返回底部时重新贴底
       const userScrolledInit = useRef(false)
@@ -1209,6 +1207,7 @@ export const ChatArea = memo(
           autoPause,
           autoMarkAuto,
           pinToBottom,
+          userScrolledRef,
           virtualizer,
           timeline,
           visibleMessages,
@@ -1275,7 +1274,6 @@ export const ChatArea = memo(
                     onUndo={onUndo}
                     onFork={onFork}
                     canUndo={canUndo}
-                    forkMap={forkMap}
                     turnDurationMap={turnDurationMap}
                     turnLatestAssistantIds={turnLatestAssistantIds}
                     allowStreamingLayoutAnimation={allowStreamingLayoutAnimation}

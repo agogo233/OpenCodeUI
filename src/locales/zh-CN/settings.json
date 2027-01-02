@@ -25,6 +25,8 @@
       "headless": "无头"
     },
     "unsupportedForm": "该认证表单包含暂不支持的字段",
+    "customOption": "手动输入",
+    "customPlaceholder": "输入值",
     "oauth": {
       "expired": "授权已过期，请重试",
       "codeInvalid": "授权码无效",
@@ -298,6 +300,7 @@
     "source": {
       "env": "环境变量",
       "api": "API key",
+      "external": "外部凭据",
       "account": "账号",
       "config": "配置文件",
       "custom": "自定义"
@@ -419,7 +422,9 @@
     "folderStyleRecentsShowDiff": "文件夹模式显示 Diff",
     "folderStyleRecentsShowDiffDesc": "在文件夹式最近记录中显示会话的增删和文件统计",
     "showChildSessions": "始终显示子会话",
-    "showChildSessionsDesc": "始终在父会话下列出子会话。关闭时仅显示活跃或正在查看的子会话"
+    "showChildSessionsDesc": "始终在父会话下列出子会话。关闭时仅显示活跃或正在查看的子会话",
+    "keepGlobalOnOpen": "打开会话时保持全局",
+    "keepGlobalOnOpenDesc": "侧边栏停在全局时，点开会话后仍显示全局列表，不自动切到会话所在项目。关闭后点会话会切到它所在的项目"
   },
   "workspace": {
     "layout": "布局和阅读",

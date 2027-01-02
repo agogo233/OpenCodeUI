@@ -48,6 +48,7 @@ import type { SettingsTab } from './features/settings/SettingsDialog'
 import { isTauri, isTauriMobile } from './utils/tauri'
 import { InternalDragLayer } from './components/InternalDragLayer'
 import { LiveBackdrop } from './features/appearance/LiveBackdrop'
+import { subscribeOpenLocalFile } from './utils/localFileLink'
 
 const SettingsDialog = lazy(() =>
   import('./features/settings/SettingsDialog').then(module => ({ default: module.SettingsDialog })),
@@ -81,9 +82,14 @@ function App() {
     if (!routeSessionId) return null
     if (routeSessionId.includes('::')) return routeSessionId
     return makeSessionKey(serverStore.getActiveServerId(), routeSessionId)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeSessionId])
-  const { currentDirectory, savedDirectories, sidebarExpanded, setSidebarExpanded } = useDirectory()
+  const {
+    currentDirectory,
+    savedDirectories,
+    sidebarExpanded,
+    setSidebarExpanded,
+    pinSidebarForSessionOpen,
+  } = useDirectory()
   const { rightPanelOpen, rightPanelWidth, wakeLock } = useLayoutStore()
   const { surfaceRef, value: chatViewport } = useChatViewportController({
     sidebarExpanded,
@@ -191,6 +197,8 @@ function App() {
 
   const navigatePaneToSession = useCallback(
     (paneId: string, sessionKey: string, directory?: string) => {
+      // 会话照常打开、工作目录照常跟随；是否需要把左栏留在全局由这个统一入口判断。
+      pinSidebarForSessionOpen()
       paneLayoutStore.focusPane(paneId)
       paneLayoutStore.setPaneSession(paneId, sessionKey)
       // 项目选择器焦点跟随打开的 session：服务器 + 工作区目录
@@ -200,7 +208,7 @@ function App() {
       multiServerStore.setFocusedServerId(serverId)
       navigateRouteToSession(sessionKey, directory)
     },
-    [navigateRouteToSession],
+    [navigateRouteToSession, pinSidebarForSessionOpen],
   )
 
   const navigatePaneHome = useCallback(
@@ -266,13 +274,15 @@ function App() {
     },
     [allSessions, handleSelectSession],
   )
-  const handlePaletteOpenFile = useCallback(
+  // 命令面板与 Markdown 本地文件链接共用同一条「在右侧文件面板打开」路径
+  const handleOpenFile = useCallback(
     (path: string) => {
       const name = path.split(/[\\/]/).pop() ?? path
       layoutStore.openFilePreview({ path, name, directory: currentDirectory })
     },
     [currentDirectory],
   )
+  useEffect(() => subscribeOpenLocalFile(handleOpenFile), [handleOpenFile])
 
   const handleNewSession = useCallback(() => {
     const paneId = paneLayout.focusedPaneId ?? paneLayoutStore.getFocusedPaneId()
@@ -1116,7 +1126,7 @@ function App() {
             directory={focusedDirectory || currentDirectory || undefined}
             sessions={paletteSessions}
             onOpenSession={handlePaletteOpenSession}
-            onOpenFile={handlePaletteOpenFile}
+            onOpenFile={handleOpenFile}
           />
         </Suspense>
 

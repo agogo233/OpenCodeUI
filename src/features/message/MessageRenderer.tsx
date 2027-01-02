@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, type ReactNode } from 'react'
+import { memo, useState, useRef, useEffect, useEffectEvent, useLayoutEffect, useMemo, useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { animate } from 'motion/mini'
 import { ChevronDownIcon, ChevronRightIcon } from '../../components/Icons'
@@ -34,9 +34,11 @@ import {
 import type { TurnDiffInfo } from '../chat/chatPageModel'
 import { CollapsibleUserText, USER_HTML_ARTIFACT_PATTERN } from './CollapsibleUserText'
 import { extractToolData, type ToolViewPart } from './tools'
-import { ForkActionButton, UndoActionButton, useMessageActionBarClass } from './MessageActionBar'
+import { ForkActionButton, UndoActionButton } from './MessageActionBar'
+import { useMessageActionBarClass } from './useMessageActionBarClass'
 import { MSG_SPACING } from './messageSpacing'
-import { MessageExpandPanel, useMessageExpandRender } from './messageExpand'
+import { MessageExpandPanel } from './messageExpand'
+import { useMessageExpandRender } from './messageExpandCore'
 import type { AssistantContent, AssistantMessage, SessionMessageInfo, UserMessage } from '../../types/api/message'
 import { readPromptAttachments } from '../../api/message'
 import type { JsonValue } from '@opencode/client/promise'
@@ -47,18 +49,12 @@ import { useCardEnter } from './streamCardEnter'
 import {
   getProcessSplit,
   groupContentForRender,
-  messageHasFinalContent,
-  messageHasProcessContent,
-  messageStillStreamingProcess,
-  splitProcessRenderItems,
-  type ProcessSplit,
   type RenderItem,
 } from './contentGrouping'
 
-export { messageHasFinalContent, messageHasProcessContent, messageStillStreamingProcess, splitProcessRenderItems }
-export type { ProcessSplit }
 import { resolveTaskChildSessionRef } from '../../utils/taskChildBinding'
 import { diffLineStats } from '../../utils/diffUtils'
+import { isInterruptedError } from '../../utils/errorMessage'
 import {
   ENTRY_GROW_DURATION_MS,
   isEntryGrowComplete,
@@ -97,7 +93,10 @@ const ProcessCollapseHeader = memo(function ProcessCollapseHeader({
   const now = useNow(1000, isActive && startedAt != null)
   const liveMs = isActive && startedAt != null ? Math.max(0, now - startedAt) : null
   const lastLiveMsRef = useRef(0)
+  // 上一次活动时长只用于结束瞬间的回退显示，不驱动调度；改成 state 会让表头每秒多一次 render。
+  // eslint-disable-next-line react-hooks/refs -- render-time memo of the last live duration
   if (liveMs != null) lastLiveMsRef.current = liveMs
+  // eslint-disable-next-line react-hooks/refs -- see above
   const displayMs = liveMs != null ? liveMs : durationMs != null && durationMs > 0 ? durationMs : lastLiveMsRef.current
   // Working/Worked：整秒无小数；超过 1 分钟带 m（如 3m 12s）
   const durationLabel = formatProcessDuration(displayMs)
@@ -209,6 +208,11 @@ interface MessageRendererProps {
    * 这时壳内那份传 false，避免同一条消息出现两行用量。
    */
   stepFinishVisible?: boolean
+  /**
+   * 本条消息是否负责渲染消息级问题（错误 / 重试）。
+   * 同一条 assistant 的过程与 final 正文会分两份渲染，只有一份负责，避免重复。
+   */
+  messageIssueVisible?: boolean
   onUndo?: (userMessageId: string) => void
   onFork?: (message: SessionMessageInfo, forkMessageId?: string) => Promise<void> | void
   forkMessageId?: string
@@ -228,6 +232,7 @@ export const MessageRenderer = memo(function MessageRenderer({
   isTurnLatestAssistant = true,
   processContentScope = 'all',
   stepFinishVisible = true,
+  messageIssueVisible = true,
   onUndo,
   onFork,
   forkMessageId,
@@ -311,6 +316,7 @@ export const MessageRenderer = memo(function MessageRenderer({
       isTurnLatestAssistant={isTurnLatestAssistant}
       processContentScope={processContentScope}
       stepFinishVisible={stepFinishVisible}
+      messageIssueVisible={messageIssueVisible}
       onFork={onFork}
       forkMessageId={forkMessageId}
       turnDiff={turnDiff}
@@ -412,15 +418,14 @@ function useEntryGrowAnimation(
   onComplete?: (id: string) => void,
 ) {
   const ref = useRef<HTMLDivElement>(null)
-  const onCompleteRef = useRef(onComplete)
-  onCompleteRef.current = onComplete
+  const notifyComplete = useEffectEvent((id: string) => onComplete?.(id))
 
   useLayoutEffect(() => {
     const el = ref.current
     const finish = () => {
       if (!completeId) return
       if (!isEntryGrowComplete(completeId)) markEntryGrowComplete(completeId)
-      onCompleteRef.current?.(completeId)
+      notifyComplete(completeId)
     }
 
     // 过程壳内消息禁止入场生长：会连着虚拟行反复 measure，造成整列高度抽搐
@@ -553,6 +558,36 @@ const UserMessageView = memo(function UserMessageView({
 // Assistant Message View
 // ============================================
 
+/**
+ * 助手消息级问题：中断是正常的回合边界（分隔线），不是需要展开的错误卡。
+ * 官方 session-ui 同样把 interrupted assistant 渲染成 TurnDivider。
+ */
+const MessageIssueView = memo(function MessageIssueView({
+  error,
+  stateKey,
+  time,
+}: {
+  error: NonNullable<AssistantMessage['error']>
+  stateKey: string
+  time: AssistantMessage['time']
+}) {
+  const { t } = useTranslation('message')
+  if (isInterruptedError(error)) {
+    return (
+      <div
+        role="separator"
+        aria-label={t('interrupted')}
+        className="flex items-center gap-2 py-1 text-[length:var(--fs-xxs)] text-text-400"
+      >
+        <span aria-hidden="true" className="h-px flex-1 bg-border-200/50" />
+        <span>{t('interrupted')}</span>
+        <span aria-hidden="true" className="h-px flex-1 bg-border-200/50" />
+      </div>
+    )
+  }
+  return <MessageErrorView error={error} stateKey={stateKey} time={time} />
+})
+
 const AssistantMessageView = memo(function AssistantMessageView({
   message,
   allowStreamingLayoutAnimation = false,
@@ -560,6 +595,7 @@ const AssistantMessageView = memo(function AssistantMessageView({
   isTurnLatestAssistant = true,
   processContentScope = 'all',
   stepFinishVisible = true,
+  messageIssueVisible = true,
   onFork,
   forkMessageId,
   turnDiff,
@@ -571,6 +607,7 @@ const AssistantMessageView = memo(function AssistantMessageView({
   isTurnLatestAssistant?: boolean
   processContentScope?: ProcessContentScope
   stepFinishVisible?: boolean
+  messageIssueVisible?: boolean
   onFork?: (message: SessionMessageInfo, forkMessageId?: string) => Promise<void> | void
   forkMessageId?: string
   turnDiff?: TurnDiffInfo
@@ -636,6 +673,13 @@ const AssistantMessageView = memo(function AssistantMessageView({
 
   // 检查消息级别错误（v2 是结构化对象）
   const messageError = message.error
+  const interruptedMessageError = messageError != null && isInterruptedError(messageError)
+  /**
+   * 错误 / 重试只归属回合最后一步（官方 projection 只在 lastAssistant 上挂 Error / Retry）。
+   * 中断是流程里的真实分隔点，不跟随 lastAssistant 规则，但同样由唯一一份渲染负责。
+   */
+  const showMessageFailure = messageIssueVisible && isTurnLatestAssistant
+  const showMessageIssue = messageIssueVisible && (isTurnLatestAssistant || interruptedMessageError)
 
   // 消息总耗时
   const { created } = message.time
@@ -668,23 +712,22 @@ const AssistantMessageView = memo(function AssistantMessageView({
   const showCompletedAtFooter =
     allowStepFinishOnMessage && !isStreaming && !hasStepFinishData && stepFinishDisplay.completedAt && completed != null
 
-  if (!isStreaming && renderItems.length === 0) {
-    // process/final 空内容时不占位
-    if (processContentScope === 'process' || processContentScope === 'final') return null
-    // 有错误时直接显示错误信息
-    if (messageError) {
-      return (
-        <div className={`flex flex-col ${MSG_SPACING.stack} w-full`}>
-          <MessageErrorView error={messageError} stateKey={`message:${message.id}:error`} time={message.time} />
-        </div>
-      )
-    }
-    return null
-  }
-
-  // process/final 拆完后可能为空
-  if (renderItems.length === 0 && processContentScope !== 'all' && processContentScope !== 'inline') {
-    return null
+  const showRetry = showMessageFailure && message.retry != null
+  const showError = showMessageIssue && messageError != null
+  if (renderItems.length === 0) {
+    // 空内容不占位；但该消息负责的问题仍要显示，
+    // 否则「只有过程内容、没有正文」的最后一步会把错误 / 重试整个吞掉。
+    if (!showRetry && !showError) return null
+    return (
+      <div className={`flex flex-col ${MSG_SPACING.stack} w-full`}>
+        {showRetry && (
+          <RetryPartView retry={message.retry!} stateKey={`message:${message.id}:retry:${message.retry!.attempt}`} />
+        )}
+        {showError && (
+          <MessageIssueView error={messageError!} stateKey={`message:${message.id}:error`} time={message.time} />
+        )}
+      </div>
+    )
   }
 
   return (
@@ -761,13 +804,13 @@ const AssistantMessageView = memo(function AssistantMessageView({
       </SmoothHeight>
 
       {/* 重试状态（v2：助手消息上的 retry 字段） */}
-      {message.retry && processContentScope !== 'process' && processContentScope !== 'inline' && (
+      {showMessageFailure && message.retry && (
         <RetryPartView retry={message.retry} stateKey={`message:${message.id}:retry:${message.retry.attempt}`} />
       )}
 
-      {/* Message-level error：过程壳内不重复挂错误 */}
-      {messageError && processContentScope !== 'process' && processContentScope !== 'inline' && (
-        <MessageErrorView error={messageError} stateKey={`message:${message.id}:error`} time={message.time} />
+      {/* Message-level error：只由该回合最后一步（或中断消息的所属渲染）负责 */}
+      {showMessageIssue && messageError && (
+        <MessageIssueView error={messageError} stateKey={`message:${message.id}:error`} time={message.time} />
       )}
 
       {processContentScope !== 'process' &&
@@ -816,7 +859,7 @@ const LARGE_TOOL_GROUP_SIZE = 20
 const ToolGroup = memo(function ToolGroup({ tools, messageContext, isStreaming }: ToolGroupProps) {
   const { t } = useTranslation('message')
   // 组初次挂载时的工具数：这批由组级入场带出来，之后新增的卡自己播
-  const initialToolCountRef = useRef(tools.length)
+  const [initialToolCount] = useState(tools.length)
   const { descriptiveToolSteps, inlineToolRequests, immersiveMode, processCollapseEnabled } = useTheme()
   const { serverId, pendingPermissions, pendingQuestions } = useInlineToolRequests()
   const hasPendingInteraction =
@@ -939,20 +982,21 @@ const ToolGroup = memo(function ToolGroup({ tools, messageContext, isStreaming }
 
   // 组级入场：header 和第一张卡一起长出来，避免 header 先蹦、卡片再长。
   // 之后新加进来的卡自己播入场（idx >= 初始数量）。
-  const groupEnter = useCardEnter({
+  const {
+    ref: groupEnterRef,
+    willAnimate: groupWillAnimate,
+  } = useCardEnter({
     id: `group:${tools[0]?.id ?? 'empty'}`,
     created: tools[0]?.content.time.created ?? 0,
     enabled: !!isStreaming && showStepsHeader,
   })
   const setGroupRootRef = useCallback(
     (node: HTMLDivElement | null) => {
-      groupEnter.ref(node)
+      groupEnterRef(node)
       stepsRootRef(node)
     },
-    [groupEnter.ref, stepsRootRef],
+    [groupEnterRef, stepsRootRef],
   )
-  const initialToolCount = initialToolCountRef.current
-
   // 只 map 一次：有 header 时受 expand mount 控制，无 header 时始终挂载
   const toolParts =
     !showStepsHeader || shouldRenderBody
@@ -967,7 +1011,7 @@ const ToolGroup = memo(function ToolGroup({ tools, messageContext, isStreaming }
             descriptive={descriptiveToolSteps}
             isStreaming={isStreaming}
             lazyBody={isLargeGroup}
-            skipEnter={groupEnter.willAnimate && idx < initialToolCount}
+            skipEnter={groupWillAnimate && idx < initialToolCount}
           />
         ))
       : null

@@ -31,6 +31,8 @@ import { makeSessionKey, sessionKeyToServerId, splitSessionKey } from '../../uti
 import { serverStore, subscribeServerStore } from '../../store/serverStore'
 import { InlineToolRequestContext, partitionUnclaimedRequests, type InlineToolRequestContextValue } from './InlineToolRequestContext'
 import type { RevertHistoryItem } from '../../store'
+import { openReferencedSession } from './openReferencedSession'
+import { LocationMissingPanel } from './LocationMissingPanel'
 import { ChatViewportProvider, canUseSplitPane, useChatViewportMaybe, type ChatViewportValue } from './chatViewport'
 import { useChatPageViewModel } from './useChatPageViewModel'
 import { findBlockingBackgroundTasks, mergeRunningShells, useRunningShells } from './backgroundTasks'
@@ -42,6 +44,7 @@ import { useDirectory } from '../../contexts/useDirectory'
 import { paneLayoutStore } from '../../store/paneLayoutStore'
 import { autoApproveStore } from '../../store/autoApproveStore'
 import { messageStore, paneControllerStore, useHiddenModelKeys, childSessionStore } from '../../store'
+import { notificationStore } from '../../store/notificationStore'
 import { uiErrorHandler } from '../../utils'
 import { findModelByKey, getModelKey } from '../../utils/modelUtils'
 import { useTheme } from '../../hooks/useTheme'
@@ -69,6 +72,10 @@ interface ChatPaneProps {
 
 const EMPTY_STRING_ARRAY: string[] = []
 const EMPTY_BACKGROUND_TASKS: never[] = []
+
+function isWebsearchForm(form: { metadata?: unknown }): boolean {
+  return (form.metadata as Record<string, unknown> | undefined)?.kind === 'websearch.provider'
+}
 
 // ============================================
 // Compact viewport shell for split panes.
@@ -244,6 +251,21 @@ export const ChatPane = memo(function ChatPane({
     [paneId, navigatePaneToSession, normalizeSessionKey],
   )
 
+  /** 打开 Markdown 里的 ses_ 会话引用；只在当前 pane 的服务器上解析。 */
+  const openSessionReference = useCallback(
+    (sessionId: string) => {
+      void openReferencedSession({
+        sessionId,
+        serverId: paneServerId,
+        navigate: navigateToSession,
+        onNotFound: () => {
+          notificationStore.showToast('error', t('chat:sessionReference.notFound'), sessionId)
+        },
+      })
+    },
+    [paneServerId, navigateToSession, t],
+  )
+
   const navigateHome = useCallback(() => {
     navigatePaneHome(paneId)
   }, [paneId, navigatePaneHome])
@@ -300,6 +322,7 @@ export const ChatPane = memo(function ChatPane({
     routeSessionId,
     loadState,
     loadError,
+    locationMissing: locationMissingDirectory,
     sessionModel,
     hasMoreHistory,
     retryStatus,
@@ -328,6 +351,7 @@ export const ChatPane = memo(function ChatPane({
     isReplying,
 
     loadMoreHistory,
+    reloadSession,
     handleRedoAll,
     clearRevert,
 
@@ -361,6 +385,17 @@ export const ChatPane = memo(function ChatPane({
       setBtwOpen(true)
     },
   })
+
+  // 目录缺失恢复：切到新目录并强制重载会话。session.moved 只更新 store 里的目录，
+  // 不会自己重试加载；不重载的话输入区会一直停在恢复面板。
+  const handleLocationMoved = useCallback(
+    (destination: string) => {
+      if (!routeSessionId) return
+      navigateToSession(routeSessionId, destination)
+      reloadSession(destination)
+    },
+    [routeSessionId, navigateToSession, reloadSession],
+  )
 
   const shouldDeferMessages = displayMode === 'split' && !isStreaming && messages.length > 20
 
@@ -438,7 +473,10 @@ export const ChatPane = memo(function ChatPane({
   // second low-priority render lane.
   const deferredMessageView = useDeferredValue(shouldDeferMessages ? messageView : null)
   const renderedMessagesView = shouldDeferMessages && deferredMessageView ? deferredMessageView : messageView
-  const renderedMessages = renderedMessagesView.sessionId === routeSessionId ? renderedMessagesView.messages : []
+  const renderedMessages = useMemo(
+    () => (renderedMessagesView.sessionId === routeSessionId ? renderedMessagesView.messages : []),
+    [renderedMessagesView, routeSessionId],
+  )
   const isRenderingDeferredMessages = renderedMessages !== messages
   // 队列回声投影（官方 visibleTimelineMessages 同款）：
   // queue 回声隐藏（由队列气泡呈现），steer 回声挪到转写末尾
@@ -455,6 +493,8 @@ export const ChatPane = memo(function ChatPane({
   const hasRenderableMessages = renderedMessages.length > 0
   const chatAreaMountKey = messagesReady || hasRenderableMessages ? (routeSessionId ?? 'home') : null
   const inputDisabled = !!routeSessionId && loadState === 'error' && messages.length === 0
+  /** 仅当会话自己的 Location 被证实缺失（结构化 LocationNotFoundError）时展示恢复面板 */
+  const locationUnavailable = !!routeSessionId && locationMissingDirectory !== undefined
   // 切 session remount 时默认视为贴底，避免回底按钮闪一下
   useEffect(() => {
     if (chatAreaMountKey == null) return
@@ -502,8 +542,13 @@ export const ChatPane = memo(function ChatPane({
   }, [activeServer, activeServerHealth])
 
   const navigationCtx = useMemo(
-    () => ({ navigateToSession, currentSessionId: routeSessionId, currentDirectory: effectiveDirectory }),
-    [navigateToSession, routeSessionId, effectiveDirectory],
+    () => ({
+      navigateToSession,
+      openReferencedSession: openSessionReference,
+      currentSessionId: routeSessionId,
+      currentDirectory: effectiveDirectory,
+    }),
+    [navigateToSession, openSessionReference, routeSessionId, effectiveDirectory],
   )
 
   // ============================================
@@ -985,17 +1030,18 @@ export const ChatPane = memo(function ChatPane({
       childSessionVersion,
     ],
   )
-  const isWebsearchForm = (form: (typeof allPendingForms)[number]) =>
-    (form.metadata as Record<string, unknown> | undefined)?.kind === 'websearch.provider'
   // inline 模式底部只渲染未认领的；非 inline 模式维持原样（全量会话级弹窗）。
   // 提问维持原有优先级：有待处理权限时提问排队不弹。
   const visiblePermissionRequests = inlineToolRequests ? unclaimed.permissions : pendingPermissionRequests
-  const visibleQuestionRequests =
-    visiblePermissionRequests.length === 0
-      ? inlineToolRequests
-        ? unclaimed.questions.filter(form => !isWebsearchForm(form))
-        : pendingQuestionRequests
-      : []
+  const visibleQuestionRequests = useMemo(
+    () =>
+      visiblePermissionRequests.length === 0
+        ? inlineToolRequests
+          ? unclaimed.questions.filter(form => !isWebsearchForm(form))
+          : pendingQuestionRequests
+        : [],
+    [inlineToolRequests, pendingQuestionRequests, unclaimed.questions, visiblePermissionRequests],
+  )
   const visibleWebsearchRequest =
     visiblePermissionRequests.length === 0
       ? inlineToolRequests
@@ -1155,14 +1201,13 @@ export const ChatPane = memo(function ChatPane({
                 messages={projectedMessages}
                 visibleMessageEntries={chatPageViewModel.visibleMessageEntries}
                 visibleMessages={chatPageViewModel.visibleMessages}
-                forkTargetIdMap={chatPageViewModel.forkTargetIdMap}
                 turnDurationMap={chatPageViewModel.turnDurationMap}
                 turnLatestAssistantIds={chatPageViewModel.turnLatestAssistantIds}
                 sessionId={routeSessionId}
                 isStreaming={isStreaming}
                 allowStreamingLayoutAnimation={isAtBottom}
                 loadState={renderedLoadState}
-                loadError={loadError}
+                loadError={locationUnavailable ? undefined : loadError}
                 connectionError={connectionError}
                 onOpenSettings={onOpenSettings}
                 hasMoreHistory={hasMoreHistory}
@@ -1216,52 +1261,61 @@ export const ChatPane = memo(function ChatPane({
             </div>
           </div>
         )}
-        <InputBox
-          paneId={paneId}
-          onSend={handleSend}
-          onAbort={handleAbort}
-          onCommand={handleCommand}
-          onShell={handleShellCommand}
-          onNewChat={handleNewSession}
-          disabled={inputDisabled}
-          isStreaming={isStreaming}
-          agents={agents}
-          selectedAgent={selectedAgent}
-          onAgentChange={handleAgentChange}
-          variants={modelVariants}
-          selectedVariant={selectedVariant}
-          onVariantChange={handleVariantChange}
-          fileCapabilities={fileCapabilities}
-          models={visibleModels}
-          providers={providers}
-          selectedModelKey={selectedModelKey}
-          onModelChange={handleModelChange}
-          modelsLoading={modelsLoading}
-          modelSelectorRef={modelSelectorRef}
-          rootPath={effectiveDirectory}
-          sessionId={routeSessionId}
-          serverId={paneServerId}
-          revertedText={revertedMessage?.text}
-          revertedAttachments={revertedMessage?.attachments}
-          composerDraft={composerDraft}
-          busyDelivery={busyDelivery}
-          onBusyDeliveryChange={setBusyDelivery}
-          backgroundTasks={blockingBackgroundTasks}
-          onMoveToBackground={handleMoveToBackgroundClick}
-          backgroundMoving={backgroundMoving}
-          canRedo={canRedo}
-          revertSteps={redoSteps}
-          onRedo={handleRedoWithAnimation}
-          onRedoAll={handleRedoAll}
-          onClearRevert={clearRevert}
-          registerInputBox={registerInputBox}
-          isAtBottom={isAtBottom}
-          showScrollToBottom={!isAtBottom}
-          onScrollToBottom={handleScrollToBottom}
-          collapsedPermission={collapsedPermission}
-          collapsedQuestion={collapsedQuestion}
-          collapsedWebsearch={collapsedWebsearch}
-        />
+        {locationUnavailable && routeSessionId ? (
+          <LocationMissingPanel
+            sessionId={routeSessionId}
+            serverId={paneServerId}
+            directory={locationMissingDirectory || effectiveDirectory || ''}
+            onMoved={handleLocationMoved}
+          />
+        ) : (
+          <InputBox
+            paneId={paneId}
+            onSend={handleSend}
+            onAbort={handleAbort}
+            onCommand={handleCommand}
+            onShell={handleShellCommand}
+            onNewChat={handleNewSession}
+            disabled={inputDisabled}
+            isStreaming={isStreaming}
+            agents={agents}
+            selectedAgent={selectedAgent}
+            onAgentChange={handleAgentChange}
+            variants={modelVariants}
+            selectedVariant={selectedVariant}
+            onVariantChange={handleVariantChange}
+            fileCapabilities={fileCapabilities}
+            models={visibleModels}
+            providers={providers}
+            selectedModelKey={selectedModelKey}
+            onModelChange={handleModelChange}
+            modelsLoading={modelsLoading}
+            modelSelectorRef={modelSelectorRef}
+            rootPath={effectiveDirectory}
+            sessionId={routeSessionId}
+            serverId={paneServerId}
+            revertedText={revertedMessage?.text}
+            revertedAttachments={revertedMessage?.attachments}
+            composerDraft={composerDraft}
+            busyDelivery={busyDelivery}
+            onBusyDeliveryChange={setBusyDelivery}
+            backgroundTasks={blockingBackgroundTasks}
+            onMoveToBackground={handleMoveToBackgroundClick}
+            backgroundMoving={backgroundMoving}
+            canRedo={canRedo}
+            revertSteps={redoSteps}
+            onRedo={handleRedoWithAnimation}
+            onRedoAll={handleRedoAll}
+            onClearRevert={clearRevert}
+            registerInputBox={registerInputBox}
+            isAtBottom={isAtBottom}
+            showScrollToBottom={!isAtBottom}
+            onScrollToBottom={handleScrollToBottom}
+            collapsedPermission={collapsedPermission}
+            collapsedQuestion={collapsedQuestion}
+            collapsedWebsearch={collapsedWebsearch}
+          />
+        )}
         {/* 输入框左缘拖拽把手（与对话列把手独立，各调各的宽度） */}
         {canAdjustChatWidth && paneWidth > 0 && (
           <ChatWidthHandle

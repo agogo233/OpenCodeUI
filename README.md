@@ -18,7 +18,7 @@
 - **完整的 Chat 界面** — 消息流、Markdown 渲染、代码高亮（Shiki）
 - **内置终端** — 基于 xterm.js 的 Web 终端，支持 WebGL 渲染
 - **文件浏览与 Diff** — 查看工作区文件、多文件 diff 对比
-- **主题系统** — 3 套内置主题（Eucalyptus / Claude / Breeze），支持明暗模式切换和自定义 CSS
+- **主题系统** — 7 套内置主题（Eucalyptus / Claude / Breeze / Sakura / Ocean / Dracula / Obsidian），支持明暗模式切换和自定义 CSS
 - **PWA 支持** — 可安装为桌面/移动端应用
 - **移动端适配** — 安全区域、触摸优化、响应式布局
 - **浏览器通知** — AI 回复完成时推送通知
@@ -33,11 +33,11 @@
 | 类别     | 技术                           |
 | -------- | ------------------------------ |
 | 框架     | React 19 + TypeScript          |
-| 构建     | Vite 7                         |
+| 构建     | Vite 8                         |
 | 样式     | Tailwind CSS v4                |
 | 代码高亮 | Shiki                          |
 | 终端     | xterm.js (WebGL)               |
-| Markdown | react-markdown + remark-gfm    |
+| Markdown | marked + KaTeX + Mermaid       |
 | 桌面     | Tauri 2                        |
 | 部署     | Docker (Caddy + Python Router) |
 
@@ -422,6 +422,22 @@ npm run type-check
 ```
 
 GitHub Actions 的 `Build Validation` workflow 会在 PR 和 `main` 分支 push 时运行同一套校验。
+
+### Live 联调
+
+普通单元测试会跳过真实服务器用例。live 冒烟默认连接 2.x 服务端（`4096` 与 `4199`，密码 `test123`，见各 live 测试顶部注释）：
+
+```bash
+# 终端 1 / 2
+OPENCODE_PASSWORD=test123 opencode serve --port 4096 --hostname 127.0.0.1
+OPENCODE_PASSWORD=test123 opencode serve --port 4199 --hostname 127.0.0.1
+
+# 终端 3
+npm run test:live
+npm run test:live:reconnect
+```
+
+PowerShell 等价写法为 `$env:OPENCODE_PASSWORD='test123'; opencode serve --port 4096 --hostname 127.0.0.1`。`test:live` 会通过 opencode 的免费模型真实发送一条 `pong` 消息，需要网络和可用凭据；重连用例运行期间需要从外部杀掉并重启 4096 服务。
 
 ### 发版准备
 

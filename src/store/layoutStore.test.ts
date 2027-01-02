@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { LayoutStore } from './layoutStore'
+import { LayoutStore, exportLayoutBackup, importLayoutBackup, layoutStore } from './layoutStore'
 
 const STORAGE_KEY_PANEL_LAYOUT = 'opencode-panel-layout'
 
@@ -161,6 +161,39 @@ describe('LayoutStore panel and terminal layout', () => {
   })
 })
 
+describe('LayoutStore sidebar scope preferences', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('persists the keep-global-on-open preference', () => {
+    const store = new LayoutStore()
+    expect(store.getState().sidebarKeepGlobalOnOpen).toBe(false)
+
+    store.setSidebarKeepGlobalOnOpen(true)
+
+    expect(localStorage.getItem('opencode-sidebar-keep-global-on-open')).toBe('true')
+    expect(new LayoutStore().getState().sidebarKeepGlobalOnOpen).toBe(true)
+  })
+
+  it('round-trips the preference through layout backup', () => {
+    layoutStore.setSidebarKeepGlobalOnOpen(false)
+    layoutStore.setSidebarKeepGlobalOnOpen(true)
+    expect(exportLayoutBackup().sidebarKeepGlobalOnOpen).toBe(true)
+    layoutStore.setSidebarKeepGlobalOnOpen(false)
+
+    importLayoutBackup({ sidebarKeepGlobalOnOpen: true })
+    expect(new LayoutStore().getState().sidebarKeepGlobalOnOpen).toBe(true)
+
+    importLayoutBackup({})
+    expect(new LayoutStore().getState().sidebarKeepGlobalOnOpen).toBe(false)
+  })
+})
+
 // 文件预览按工作区作用域：不同工作区的同名相对路径互不干扰（官方 session tab 作用域的等价物）
 describe('LayoutStore file preview workspace scoping', () => {
   beforeEach(() => {
@@ -272,5 +305,42 @@ describe('LayoutStore file preview workspace scoping', () => {
     const tab = store.getState().panelTabs.find(item => item.id === 'files')
     expect(tab?.previewFiles?.map(item => item.path)).toEqual(['a1.ts', 'a2.ts', 'b1.ts'])
     expect(tab?.previewActive?.at(-1)).toMatchObject({ path: 'a1.ts', directory: '/repo-a' })
+  })
+})
+
+describe('布局备份完整性', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    layoutStore.setTerminalCopyOnSelect(false)
+    layoutStore.setTerminalRightClickPaste(false)
+    localStorage.clear()
+  })
+
+  it('备份 / 恢复保留终端复制与右键粘贴偏好', () => {
+    layoutStore.setTerminalCopyOnSelect(true)
+    layoutStore.setTerminalRightClickPaste(true)
+
+    const backup = exportLayoutBackup()
+    expect(backup.terminalCopyOnSelect).toBe(true)
+    expect(backup.terminalRightClickPaste).toBe(true)
+
+    localStorage.clear()
+    importLayoutBackup(backup)
+    const restored = new LayoutStore()
+    expect(restored.getState().terminalCopyOnSelect).toBe(true)
+    expect(restored.getState().terminalRightClickPaste).toBe(true)
+  })
+
+  it('旧备份缺少终端偏好时回落到默认关闭', () => {
+    layoutStore.setTerminalCopyOnSelect(true)
+    layoutStore.setTerminalRightClickPaste(true)
+
+    importLayoutBackup({})
+    const restored = new LayoutStore()
+    expect(restored.getState().terminalCopyOnSelect).toBe(false)
+    expect(restored.getState().terminalRightClickPaste).toBe(false)
   })
 })
